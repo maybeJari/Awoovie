@@ -16,12 +16,15 @@ from actions import action, api, autostart, close_everything, set_autostart
 from library import background, details, report_gpu, tidy, watch_downloads
 from services import front, services, watchdog
 from settings import (
+    APP_DIR,
     CONTROL_PORT,
     LOGIN_PORT,
+    PROGRAMS,
     RESOURCES,
     SITE,
     TOKEN,
     VERIFY_PORT,
+    VERSION,
     config,
     find_server_files,
     import_old_password,
@@ -29,6 +32,7 @@ from settings import (
 )
 from templates import control_page, publish
 from tray import MF_CHECKED, MF_GRAYED, Tray
+from updates import clean_environment, remove_old, swap, updates
 from web import (
     WebActions,
     accounts,
@@ -160,6 +164,29 @@ def quit(data):
     threading.Timer(0.7, shut_down).start()
 
 
+def restart(exe, fresh):
+    # the new version waits until this one has closed, the window opens the page again by itself
+    running = services.wanted
+    close_everything()
+    try:
+        swap(fresh, exe)
+    except OSError:
+        if running:
+            services.start()
+        raise
+    command = [str(exe), "--updated", "--no-window", *(["--start-server"] if running else [])]
+    quiet = subprocess.DEVNULL
+    subprocess.Popen(
+        command, cwd=exe.parent, env=clean_environment(), stdin=quiet, stdout=quiet, stderr=quiet
+    )
+    threading.Timer(0.7, server.shutdown).start()
+
+
+def tell_updates(names):
+    log("Updates are available: " + ", ".join(names))
+    tray.tell("Updates are available", ", ".join(names) + ". Install them in Settings.")
+
+
 @action
 def hide(data):
     # the window goes away, the server and the icon next to the clock stay
@@ -214,11 +241,22 @@ def open_window():
     webbrowser.open(url)
 
 
+def make_server(tries):
+    for left in reversed(range(tries)):
+        try:
+            return Server(("127.0.0.1", CONTROL_PORT), Handler)
+        except OSError:
+            if left:
+                time.sleep(0.5)
+    return None
+
+
 if __name__ == "__main__":
-    show = "--no-window" not in sys.argv
-    try:
-        server = Server(("127.0.0.1", CONTROL_PORT), Handler)
-    except OSError:  # already running
+    if "--check" in sys.argv:  # from the version before this one, see updates.py
+        sys.exit(sys.argv[-1] != VERSION)
+    show, updated = "--no-window" not in sys.argv, "--updated" in sys.argv
+    server = make_server(120 if updated else 1)
+    if not server:  # already running
         if show:
             open_window()
         sys.exit()
@@ -236,6 +274,11 @@ if __name__ == "__main__":
         set_autostart(True)  # the exe may have moved
     tray = Tray("Awoovie", RESOURCES / "icon.ico", open_window, tray_menu, log)
     tray.start()
+    updates.restart, updates.found = restart, tell_updates
+    remove_old(PROGRAMS)
+    threading.Timer(20, remove_old, (APP_DIR,)).start()  # the old one may still be closing
+    if updated:
+        log(f"Awoovie was updated to {VERSION}", "done")
     publish()
     tidy()
     threading.Thread(target=hosting.keep_current, daemon=True).start()
@@ -246,6 +289,7 @@ if __name__ == "__main__":
     threading.Thread(target=look_for_intros, daemon=True).start()
     threading.Thread(target=report_gpu, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
+    threading.Thread(target=updates.watch, daemon=True).start()
     if os.name == "nt":
         threading.Thread(target=watch_window, daemon=True).start()
     jellyfins.start()

@@ -37,6 +37,7 @@ from settings import (
     save_config,
 )
 from templates import publish
+from updates import updates
 from web import (
     ADMIN_SETTINGS,
     accounts,
@@ -260,6 +261,7 @@ def status(data):
         "tray": os.name == "nt",
         "asking": len(invites.requests),
         "wishes": wishes.waiting(),
+        "updates": len(updates.waiting()),
     }
 
 
@@ -561,6 +563,18 @@ def wish_remove(data):
 def site_upload(data):
     hosting.upload(force=True)
     return hosting.state
+
+
+@action
+def _updates(data):
+    if data.get("now"):
+        updates.check()
+    return updates.overview()
+
+
+@action
+def update(data):
+    updates.install(data["names"])
 
 
 @action
