@@ -1,0 +1,45 @@
+# passwords, keys, accounts and tunnel settings: never upload these
+/data/
+/server/
+config.yml
+cert.pem
+*.pem
+*.key
+.env
+Website for Hosting.zip
+
+# your own media
+/Media/
+/Movies/
+/Series/
+/Captions/
+/Music/
+/Books/
+*.mp4
+*.mkv
+*.avi
+*.srt
+*.part
+*.!qB
+
+# made by build.bat
+*.exe
+*.zip
+*.spec
+/build/
+/dist/
+
+# python and tools
+__pycache__/
+*.pyc
+.ruff_cache/
+.venv/
+venv/
+*.log
+
+# editors and systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini

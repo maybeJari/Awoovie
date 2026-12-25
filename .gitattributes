@@ -1,0 +1,6 @@
+* text=auto
+*.bat text eol=crlf
+*.png binary
+*.ico binary
+*.wasm binary
+src/pages/pdf*.js binary linguist-vendored
