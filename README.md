@@ -54,6 +54,8 @@ Found a security problem? Please report it privately, the [security policy](SECU
 
 ## Working on the code
 
+Want to help? Start with [Contributing](CONTRIBUTING.md).
+
 The app is Python with nothing but the standard library, the pages are plain HTML, CSS and
 JavaScript, and the hosted website is PHP 7.3 or newer.
 

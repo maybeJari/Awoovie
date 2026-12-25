@@ -1,0 +1,22 @@
+name: Feature Request
+description: An idea that would make Awoovie better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What Would You Like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What Would It Help With?
+      description: What are you trying to do, and how do you do it now?
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything Else?
+      description: Screenshots, or another app that does it well.

@@ -1,0 +1,63 @@
+name: Bug Report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is public. Leave out passwords, keys, video links and the address of your server.
+        For security problems, use the [private form](https://github.com/maybeJari/Awoovie/security/advisories/new) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What Happened?
+      description: Say what you expected too. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How Can It Be Repeated?
+      placeholder: |
+        1. Open ...
+        2. Press ...
+        3. Then ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Awoovie Version
+      description: It is at the bottom of Settings.
+      placeholder: 1.0.1
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where Does It Happen?
+      multiple: true
+      options:
+        - The app on the PC
+        - The website on a computer
+        - The website on a phone or tablet
+        - VRChat
+        - TV or IPTV app
+        - The website on my own web hosting
+        - Installing or building
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Your Windows version, and the browser, TV app or VRChat world if it matters.
+      placeholder: Windows 11, Firefox
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        On the Logs tab choose Detailed, then press Copy Logs. Take out usernames, titles and addresses
+        you don't want to share.
+      render: text
