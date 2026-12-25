@@ -1,0 +1,146 @@
+import os
+import re
+import secrets
+import sys
+import time
+from collections import deque
+from pathlib import Path
+
+import media
+
+FROZEN = getattr(sys, "frozen", False)
+APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
+RESOURCES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "pages"
+DATA = APP_DIR / "data"
+SITE = DATA / "site"
+CONTROL_PORT = int(os.environ.get("AWOOVIE_PORT", "8765"))
+LOGIN_PORT, VERIFY_PORT = CONTROL_PORT + 1, CONTROL_PORT + 2
+PROGRAMS = APP_DIR / "server"
+TOKEN = secrets.token_urlsafe(24)
+# phones and discord fetch these without signing in
+PUBLIC_FILES = {
+    "/embed.png": "image/png",
+    "/apple-touch-icon.png": "image/png",
+    "/icon-192.png": "image/png",
+    "/icon-512.png": "image/png",
+    "/manifest.webmanifest": "application/manifest+json",
+    # shows pdf files on devices that can't do it by themselves, by mozilla
+    "/pdf.js": "text/javascript",
+    "/pdf-worker.js": "text/javascript",
+    "/jbig2.wasm": "application/wasm",
+    "/openjpeg.wasm": "application/wasm",
+    "/qcms_bg.wasm": "application/wasm",
+}
+
+DEFAULTS = {
+    "site_name": "Awoovie",
+    "setup_done": False,
+    "source_dir": "",
+    "media_dir": str(APP_DIR / "Media"),
+    "music_dir": "",
+    "books_dir": "",
+    "caddy": str(PROGRAMS / "caddy.exe"),
+    "cloudflared": str(PROGRAMS / "cloudflared.exe"),
+    "tunnel_mode": "off",
+    "tunnel_config": str(PROGRAMS / "config.yml"),
+    "tunnel_name": "media-server",
+    "public_url": "",
+    "ffmpeg": "ffmpeg",
+    "ffprobe": "ffprobe",
+    "port": 8000,
+    "username": "",
+    "password_hash": "",
+    "tmdb_key": "",
+    "auto_convert": False,
+    "show_pending": True,
+    "show_external": True,
+    "open_links": False,
+    "show_jellyfin": True,
+    "transcode": True,
+    "max_streams": 2,
+    "local_network": False,
+    "website_mode": "local",
+    "hosted_url": "",
+    "ftp_host": "",
+    "ftp_user": "",
+    "ftp_password": "",
+    "ftp_folder": "",
+    "delete_days": 3,
+    "convert_ahead": 2,
+    "find_intros": True,
+    "settle_minutes": 5,
+    "extensions": ".mkv,.avi,.ts,.mov,.mp4",
+    "audio_language": "",
+    "crf": 20,
+    "preset": "veryfast",
+    "max_mbps": 15,
+    "use_gpu": True,
+    "parallel": 2,
+    "start_servers": True,
+}
+
+
+# kinds: error, warning, done, work, watch, listen, read, people, server
+# the noisy ones have their own list, so they can't push out the rest
+logs, noise = deque(maxlen=300), deque(maxlen=500)
+
+
+def log(text, kind="server", detail="", simple=True):
+    # detail and entries that aren't simple only show in the detailed view
+    entry = {"id": time.time_ns() // 1000, "time": time.time(), "kind": kind, "text": str(text)}
+    (logs if simple else noise).append({**entry, "detail": str(detail).strip()[:1500], "simple": simple})
+
+
+def clear_log():
+    logs.clear()
+    noise.clear()
+
+
+def read_log(after):
+    found = [e for e in [*logs, *noise] if e["id"] > after]
+    return sorted(found, key=lambda e: e["id"])
+
+
+DATA.mkdir(exist_ok=True)
+if os.name != "nt":
+    DATA.chmod(0o700)  # keys and passwords are in here
+SITE.mkdir(exist_ok=True)
+saved = media.read_json(DATA / "settings.json", {})
+config = {**DEFAULTS, **saved}
+
+
+if saved.get("password_hash") and "tunnel_mode" not in saved:
+    config.update(setup_done=True, tunnel_mode="named")
+
+
+def save_config():
+    media.write_json(DATA / "settings.json", config)
+
+
+def find_server_files():
+    moved = {}
+    for key, name in (
+        ("caddy", "caddy.exe"),
+        ("cloudflared", "cloudflared.exe"),
+        ("tunnel_config", "config.yml"),
+    ):
+        path = PROGRAMS / name
+        if not Path(config[key]).is_file() and path.is_file():
+            moved[key] = str(path)
+    if moved:
+        config.update(moved)
+        save_config()
+
+
+def import_old_password():
+    # reuse the password hash from the old Caddyfile
+    if config["password_hash"]:
+        return
+    old = Path(config["caddy"]).parent / "Caddyfile"
+    try:
+        m = re.search(r"^\s*(\S+)\s+(\$2[aby]\$\S+)\s*$", old.read_text("utf-8-sig"), re.M)
+    except OSError:
+        return
+    if m:
+        config.update(username=m[1], password_hash=m[2], setup_done=True, tunnel_mode="named")
+        save_config()

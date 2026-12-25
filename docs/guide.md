@@ -1,0 +1,288 @@
+# Awoovie Guide
+
+How each part works, and the settings worth knowing. To install it, see the [README](../README.md).
+
+## Folders
+
+| Name | What is in it |
+| --- | --- |
+| `Awoovie.exe` | The app, made by `build.bat` |
+| `data` | Settings, posters, accounts and keys. Never share it. |
+| `Media` | Converted videos |
+| `server` | Caddy, cloudflared and the tunnel config. Never share it. |
+| `src` | The code |
+
+## The app
+
+Closing the window with the X quits the app, and with it the website and any conversions. To
+keep them running without the window, press "Hide to Tray". Open it again with `Awoovie.exe`, or
+with the icon next to the clock. Right-click that icon to open the website, start or stop the
+server, or quit. Windows may put new icons behind the small arrow there, drag it out to always see it.
+To start with Windows and stay hidden there, turn on "Start with Windows" in Settings or in
+that menu. "Quit App" does the same as the X, but asks first. Without Microsoft Edge the app opens
+in a normal browser tab, and closing that tab does not quit it.
+
+Posters are found without any setup. For the best results, get a free API key at
+themoviedb.org (account settings > API) and paste it into Settings.
+
+## Links and privacy
+
+- Links to converted videos play without signing in, because VRChat players can't sign in.
+  Each one has its own key, so nobody can guess it from the name of a film. Anyone you give
+  the link to can open that one video. Renaming a file ends its link.
+- Links copied before this version had no key. If you need them, turn on "Old VRChat Links
+  Without a Key Still Work" in Settings.
+- Links to originals and Jellyfin videos run out after 7 days, and stop when the account
+  that made them changes its password.
+- Links don't show which account made them.
+- Everyone can pick their own password with Change Password in the account menu.
+- The Logs tab shows the admin who watches, listens to and reads what from your own library.
+  Videos and music from a Jellyfin are only shown as "a Jellyfin video" or "music from a Jellyfin".
+- People don't see the address of a shared Jellyfin while looking around. When their player
+  connects straight to it, which its owner can turn off, they can find the address out.
+
+## Subtitles
+
+Converting writes .srt files next to each video (from the file itself, or from
+subtitle files beside the original). The web page has a copy button for each;
+paste the link into the video player's subtitle field, if it has one.
+VRChat may need "Allow Untrusted URLs" turned on.
+Picture subtitles (Blu-ray PGS / DVD) cannot become .srt. Use "Burn Subtitles into Picture".
+For files you converted earlier, select them and press Convert: the video is
+kept and only the subtitles are added.
+
+## Home network
+
+The website normally opens only through the tunnel or on this PC. Turn on
+"Allow Devices on Your Home Network" in Settings to open it straight from a TV or
+phone at home. The address is shown there. Windows may ask to allow Caddy.
+
+Auto convert is off by default. Make sure a download has finished
+before it is converted (keeping unfinished downloads in another folder is safest).
+
+## File names
+
+New conversions are named after what is really in them, for example
+Some_Film_2020_1080p_H264_AAC.mp4. For older files use Converted Files >
+"Fix File Names". Links copied before renaming stop working.
+
+## Faster converting
+
+Videos that need re-encoding use an NVIDIA, Intel or AMD graphics card if one
+works (the Logs tab says which). Turn it off or change how many files are converted
+at the same time in Settings.
+
+## Smooth playback and skipping
+
+The bitrate limit in Settings (15 Mbps) keeps files light enough to stream.
+Lower it if your upload speed is slow. Files above it are re-encoded.
+
+## Downloads
+
+Files your download client has not finished are shown as "Downloading" and
+cannot be played or converted from the web page until they are complete. The
+percentage is an estimate from how much of the file is filled in.
+
+## Converting from the web page
+
+Files that are not converted yet are shown too, with a Convert button. Friends
+only get the button if you tick "Can Convert" on the Accounts tab. To hide
+unconverted files, turn off "Show Unconverted Files" in Settings.
+
+## Web page
+
+The All tab also has what is shared from Jellyfins. Right-click a title, a song, the
+player or an empty spot for a menu with what you can do there. Hold Shift while
+right-clicking to get the browser's own menu. Refresh looks for new files, music and
+Jellyfin titles, and for this PC when it was off.
+
+## Checkmarks on posters
+
+Green: converted. Purple: the original plays in VRChat without converting it first,
+because that happens while it plays. Many titles have both. Hover over one to see how
+many episodes it counts. Purple goes away if the original file is deleted.
+
+## Media folder
+
+Converted videos are sorted into Movies and Series, their subtitles into Captions.
+Older files are moved there when the app starts. Links only have the file name in
+them, so links you copied earlier keep working.
+
+## Anime tab
+
+Anime is kept out of Movies and Series. The app finds out by itself, with TMDB (if
+you added a key), TVmaze and AniList. Everything inside a folder with "anime" in its
+name counts as anime too. To correct one, click it on the Posters tab in the app.
+On a Jellyfin it goes by the Anime genre or tag, or a library with anime in its name.
+
+## External tab
+
+Free films from Blender Studio, the Internet Archive, Wikimedia Commons, the
+Wellcome Collection and NASA. They stream from those sites, not from this PC.
+Turn it off with "Show External Tab" in Settings.
+
+## Music
+
+Choose a Music folder in Settings to get a Music tab with albums, artists and songs,
+and a player that keeps playing while you look around. It plays MP3, M4A, AAC, FLAC,
+OGG, Opus and WAV without converting. Titles come from the tags in the files, covers
+from the tags or a cover.jpg in the folder. Without tags the folders are used, like
+Artist\Album\01 - Song.mp3.
+Music from Jellyfins that are shared with an account is in the same tab, also while
+this PC is off if the owner allows that. Files a browser can't play become MP3 there.
+Spotify downloads can't be used, they are locked to the Spotify app.
+
+## Books
+
+Choose a Books folder in Settings to get a Books tab. Books open on the web page, with
+your place, text size and colors remembered on that device: EPUB, MOBI, AZW3, FB2,
+PDF, TXT, and comics as CBZ or CBR. DJVU files and books locked to a store can only be
+downloaded. CBR needs Windows 10 (2018) or newer. Titles, authors and covers come from
+the files, or from the metadata.opf and cover.jpg that Calibre makes. Several formats
+of the same book are one card. PDF files are shown with PDF.js by Mozilla.
+
+## Invite codes
+
+Friends can make their own account with a code, using Create Account on the sign-in
+page. They only choose a username and a password. Each code works once. Make one with
+New Invite Code on the Accounts tab, or let people ask for one with Invite a Friend in the
+account menu of the web page: the Accounts tab then shows a number, and the code appears on
+their page when you press Give a Code. It also works on your own web hosting while this
+PC is off, with codes made before that.
+
+## Continue Watching
+
+The All tab starts with what you were watching, or the next episode when one is
+finished. The place is kept per account, so another device goes on from there. Right
+click a title to take it off the row.
+
+## Watch Together
+
+Press the people button in the player and start a watch party. The invite link is copied
+and people with an account here also see a Join button on the front page. Everyone can
+play, pause, skip and change the episode. After a skip it waits up to 12 seconds for
+people who are still loading. Films from the External tab can't be watched together.
+
+## Requests
+
+The plus button on the web page asks for a movie or series. Approve or decline it on
+the Requests tab. It is marked as here by itself when the title is in your library.
+
+## Skip Intro
+
+The app listens to the first 10 minutes of each episode while nothing else is running,
+and looks for the part that episodes of a season have in common. It needs at least two
+episodes. Intros marked as chapters in the file, or in a Jellyfin, are used as they
+are. Turn it off with Find Intros of Series in Settings.
+
+## Admin page
+
+Your main account has Admin in the account menu of the web page. It has the queue, files,
+posters, accounts, log and everyday settings. Folders, programs and quitting
+stay in the app on this PC.
+On your own web hosting the page also works while this PC is off. You can add, change
+and remove accounts, change settings, delete converted files and correct posters and
+anime. Accounts and passwords work there right away, and the app makes the same
+changes when it is back.
+
+## IPTV
+
+IPTV in the account menu of the web page and the IPTV tab in the app show a playlist link
+and an Xtream Codes login for TV apps. Each account has its own. Changing the
+account's password or removing the account stops them. Jellyfins the account may
+watch are included in their own groups, unless their owner turned that off.
+With your own web hosting, use the details from the hosted website: that list also
+loads while this PC is off. It only has what can be played at that moment: your own
+files while this PC is on, and the Jellyfins that answer. TV apps keep the old list
+until they refresh it. Jellyfins that need the host are only in this PC's list.
+
+## Jellyfin
+
+Everyone with an account can add their own Jellyfin on the Jellyfin tab of the web
+page (My Jellyfin). They choose who can watch it: only them, everyone here, or
+people they name. Their address must work from outside their home. The videos go
+through this PC, so they use its internet connection. Turn the tab off with "Let
+Accounts Add and Share Their Jellyfin" in Settings. The Jellyfin tab in the app
+shows which ones are connected and online.
+
+## Which Jellyfin account to add
+
+Not an administrator. Make a user only for this website, allow remote connections,
+playback and transcoding, and give it only the libraries you want to share. The Add
+a Jellyfin window lists what to turn on and off. Downloads can stay off, this app
+only uses playback.
+
+## Who converts Jellyfin videos
+
+In My Jellyfin each owner picks who converts files that need it, on the web page
+and in VRChat links: this PC, their Jellyfin, or both with one tried first. The
+other one takes over when the first is offline or busy. Links to videos a Jellyfin
+converts contain the key of the account they added, so it must be a normal
+account, not an administrator.
+With your own web hosting a Jellyfin also works while this PC is off, on the web
+page and in VRChat links. Players then connect straight to it. That is on for new
+ones, and each owner can turn it off. If only this PC converts, just the MP4 files
+that need no converting play without it.
+Open pages notice new, changed and removed Jellyfins within about 15 seconds, and
+playback stops for people who may no longer watch.
+Jellyfins can also be added, changed and removed on the hosted website while this PC
+is off. Changing one needs signing in to it again. The app takes that over when it is
+back.
+
+## Website on your own web hosting
+
+The pages and the sign-in move there, videos still come from this PC. People can
+sign in while this PC is off. For that the hosting gets a copy of the accounts
+with scrambled passwords. You need your own domain for the tunnel, and PHP 7.3 or
+newer on the hosting.
+
+1. In cPanel > Domains, add a new address on the same domain as this server, for
+   example watch.example.com when the server is media.example.com.
+2. In your DNS (Cloudflare), add an A record for it with the server IP from cPanel,
+   set to DNS only.
+3. In cPanel > FTP Accounts, make an account that opens in that address's folder.
+4. In Settings > Website Hosting choose This PC and My Own Web Hosting, fill in both
+   addresses and the FTP details, and save. The pages are uploaded now and after every
+   change. Without FTP, use Save as Zip and upload the zip in cPanel. Do that again
+   after every update and account change, and keep the zip private.
+
+When this PC or the server is off, the website says "Host Server is Offline" where
+your own files are needed. The External and Jellyfin tabs keep working.
+The app shows both under Local Web Server and Online Web Server.
+You can turn on both before the hosting details are ready. This PC then works on
+its own and the app shows the online one as Not Connected.
+With both on, the two addresses work at the same time and show the same library.
+With Only My Own Web Hosting, this PC's address sends visitors to the hosted one.
+
+## Converting ahead and cleaning up
+
+While someone watches an episode, the next two are converted. Converted files
+nobody has opened for 3 days are deleted, but only if the original still exists.
+Both numbers are in Settings, 0 turns them off.
+
+## Playing the original
+
+"Play Original" on the web page streams the unconverted file (sign-in needed).
+If the browser cannot play the format, this PC converts it while it plays. That
+needs a fairly fast PC. Settings has the limit for how many at the same time.
+"Copy VRChat Link" on a file that is not converted gives the same thing as a link
+for VRChat (AVPro players only) and TV apps, so nobody has to convert it first. It
+works for 7 days without signing in. On a converted file the link plays everywhere.
+"Copy Original Link" gives a link for players like VLC (Media > Open Network
+Stream). It works for 7 days without signing in, or until the password of the
+account that copied it changes.
+"Play" on the Convert Files tab opens it in your normal video player.
+
+## Log
+
+The Logs tab has a Simple and a Detailed view. Watching, listening and reading have
+their own types. Routine website uploads are only in the Detailed view. Click a colored
+event type to hide or show it. The app and the Admin page each remember what you picked. On the web page
+a pause is not a stop. VRChat and TV apps do not tell, so there a minute without
+any request counts as stopped and ends the conversion.
+
+## Web page sign-in
+
+Uses the username and password from Settings. Changing your password signs
+you out on every device. Give friends their own login on the Accounts tab. Five wrong
+attempts block that visitor for 15 minutes.

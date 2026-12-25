@@ -1,0 +1,174 @@
+import secrets
+import threading
+import time
+
+POLL = 20  # how long a page waits for news
+GONE = 50  # seconds without a sign of life
+PATIENCE = 12  # how long the others wait for a slow one
+MOST = 100  # rooms at the same time
+
+
+def clock(seconds):
+    minutes, seconds = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+
+
+class Rooms:
+    # people who watch the same video at the same time. Nothing is saved, a room ends when it is empty.
+    def __init__(self, log):
+        self.rooms, self.changed, self.log = {}, threading.Condition(), log
+
+    def start(self, user, viewer, file, at, playing):
+        room = {
+            "id": secrets.token_hex(5),
+            "file": file,
+            "at": at,
+            "since": time.monotonic(),
+            "playing": playing,
+            "held": 0,  # until when it waits for people who are still loading
+            "loading": set(),
+            "people": {viewer: {"user": user, "seen": time.monotonic()}},
+            "mark": 1,
+            "note": "",
+            "by": viewer,
+        }
+        with self.changed:
+            self._clean()
+            if len(self.rooms) >= MOST:
+                raise ValueError("There are too many watch parties right now")
+            self.rooms[room["id"]] = room
+            return self._state(room)
+
+    def _place(self, room):
+        moving = room["playing"] and not room["held"]
+        return room["at"] + (time.monotonic() - room["since"] if moving else 0)
+
+    def _state(self, room):
+        names = sorted({p["user"] for p in room["people"].values()})
+        about = {k: room[k] for k in ("id", "file", "playing", "mark", "note", "by")}
+        return {
+            **about,
+            "at": self._place(room),
+            "held": bool(room["held"]),
+            "people": names,
+            "count": len(room["people"]),
+        }
+
+    def _news(self, room, note="", by=""):
+        room.update(mark=room["mark"] + 1, note=note, by=by)
+        self.changed.notify_all()
+
+    def _set(self, room, at, playing, wait=False):
+        room.update(at=at, playing=playing, since=time.monotonic(), held=0, loading=set())
+        if wait and playing:
+            room.update(
+                held=time.monotonic() + PATIENCE,
+                loading={v for v, p in room["people"].items() if p.get("here")},
+            )
+
+    def _loaded(self, room, viewer):
+        room["loading"].discard(viewer)
+        if room["held"] and not room["loading"]:
+            self._set(room, room["at"], True)
+            self._news(room)
+
+    def _leave(self, room, viewer):
+        person = room["people"].pop(viewer, None)
+        if not room["people"]:
+            self.rooms.pop(room["id"], None)
+            self.changed.notify_all()
+        elif person:
+            self._news(room, f"{person['user']} left", viewer)
+            self._loaded(room, viewer)
+
+    def _clean(self):
+        for room in list(self.rooms.values()):
+            for viewer, person in list(room["people"].items()):
+                if time.monotonic() - person["seen"] > GONE:
+                    self._leave(room, viewer)
+
+    def _find(self, wanted):
+        if wanted not in self.rooms:
+            raise LookupError("This watch party has ended")
+        return self.rooms[wanted]
+
+    def file(self, wanted):
+        with self.changed:
+            return self._find(wanted)["file"]
+
+    def join(self, wanted, user, viewer):
+        with self.changed:
+            room = self._find(wanted)
+            if viewer not in room["people"]:
+                room["people"][viewer] = {"user": user, "seen": time.monotonic()}
+                self._news(room, f"{user} joined", viewer)
+            return self._state(room)
+
+    def leave(self, wanted, viewer):
+        with self.changed:
+            if wanted in self.rooms:
+                self._leave(self.rooms[wanted], viewer)
+
+    def ready(self, wanted, viewer, mark):
+        with self.changed:
+            room = self._find(wanted)
+            if viewer in room["people"]:
+                room["people"][viewer]["here"] = True
+            if mark == room["mark"]:  # otherwise someone moved it again in the meantime
+                self._loaded(room, viewer)
+            return self._state(room)
+
+    def settle(self, wanted, viewer, at):
+        # someone who is alone had to wait for the video, nobody else has to know
+        with self.changed:
+            room = self._find(wanted)
+            if list(room["people"]) == [viewer] and not room["held"]:
+                self._set(room, at, room["playing"])
+            return self._state(room)
+
+    def update(self, wanted, viewer, at, playing, file=""):
+        with self.changed:
+            room = self._find(wanted)
+            person = room["people"].get(viewer)
+            if not person:
+                raise LookupError("You are not in this watch party anymore")
+            if file and file == room["file"]:
+                return self._state(room)  # everyone reaches the end at the same time
+            moved = abs(at - self._place(room)) > 1.5
+            if file:
+                note = f"{person['user']} started another video"
+            elif playing != room["playing"]:
+                note = f"{person['user']} {'pressed play' if playing else 'paused'}"
+            else:
+                note = f"{person['user']} skipped to {clock(at)}"
+            room["file"] = file or room["file"]
+            self._set(room, at, playing, wait=bool(file) or moved)
+            self._news(room, note, viewer)
+            return self._state(room)
+
+    def wait(self, wanted, viewer, have):
+        # answers when something happened, or after a while when nothing did
+        until = time.monotonic() + POLL
+        with self.changed:
+            while True:
+                self._clean()
+                room = self._find(wanted)
+                if viewer not in room["people"]:
+                    raise LookupError("You are not in this watch party anymore")
+                room["people"][viewer]["seen"] = now = time.monotonic()
+                room["people"][viewer].setdefault("here", True)  # a page closed while joining never asks
+                if room["held"] and now >= room["held"]:
+                    # nobody waits for them again until they answer
+                    for late in room["loading"] & set(room["people"]):
+                        room["people"][late]["here"] = False
+                    self._set(room, room["at"], True)
+                    self._news(room)
+                if room["mark"] != have or now >= until:
+                    return self._state(room)
+                self.changed.wait(max(0.05, min(until, room["held"] or until) - now))
+
+    def open_rooms(self):
+        with self.changed:
+            self._clean()
+            return [self._state(r) for r in self.rooms.values()]
