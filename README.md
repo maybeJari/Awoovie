@@ -76,6 +76,9 @@ filled in under Settings. The tray icon and starting with the system are for Win
 
 The version number is `VERSION` in `src/settings.py`. Change it before building a new release.
 
+PyInstaller, which makes the exe, is the only package it needs. Its version is in `requirements.txt`, and
+Dependabot opens a pull request when there is a newer one.
+
 Python is formatted with `black -l 110`, the pages with
 `prettier --print-width 110 --single-quote`.
 

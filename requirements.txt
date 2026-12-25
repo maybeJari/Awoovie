@@ -1,0 +1,2 @@
+# only for building the exe, the app itself needs no packages
+pyinstaller==6.22.3
