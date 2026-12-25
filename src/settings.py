@@ -8,7 +8,7 @@ from pathlib import Path
 
 import media
 
-VERSION = "1.0.0"  # the same as the release on github, without the v
+VERSION = "1.0.1"  # the same as the release on github, without the v
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
 RESOURCES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "pages"

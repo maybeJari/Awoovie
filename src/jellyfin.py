@@ -49,7 +49,9 @@ def connect(address, home):
         if not home and not ipaddress.ip_address(sock.getpeername()[0].split("%")[0]).is_global:
             raise ValueError("Use an address that works from outside, not a home network address")
         if secure:
-            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=parts.hostname)
+            context = ssl.create_default_context()
+            context.minimum_version = ssl.TLSVersion.TLSv1_2  # python 3.9 also takes older ones
+            sock = context.wrap_socket(sock, server_hostname=parts.hostname)
     except ssl.SSLError:
         sock.close()
         raise Offline("This Jellyfin has no valid https certificate") from None

@@ -354,8 +354,9 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
                 self.send_response(response.status)
                 kinds = {"file": "video/mp4", "poster": "image/jpeg", "song": "audio/mpeg"}
                 kind = kinds.get(what, "text/plain; charset=utf-8")
-                sent = response.getheader("Content-Type", "")
-                if sent.startswith(("video/", "audio/", "image/")) and what in kinds and "svg" not in sent:
+                # a type with +xml, like svg, could run scripts here
+                sent = response.getheader("Content-Type", "").split(";")[0].strip().lower()
+                if what in kinds and re.fullmatch(r"(video|audio|image)/[a-z0-9.-]+", sent):
                     kind = sent
                 self.send_header("Content-Type", kind)
                 self.send_header("X-Content-Type-Options", "nosniff")
