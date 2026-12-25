@@ -25,6 +25,8 @@ in a normal browser tab, and closing that tab does not quit it.
 Posters are found without any setup. For the best results, get a free API key at
 themoviedb.org (account settings > API) and paste it into Settings.
 
+The version you are running is at the bottom of Settings. Include it when you report a bug.
+
 ## Links and privacy
 
 - Links to converted videos play without signing in, because VRChat players can't sign in.

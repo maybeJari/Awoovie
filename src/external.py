@@ -7,7 +7,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-AGENT = "Awoovie/2.0 (personal media library)"
+AGENT = "Awoovie (personal media library)"
 WANTED = 24
 
 cache, lock = {}, threading.Lock()

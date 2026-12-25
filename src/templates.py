@@ -4,7 +4,7 @@ import html
 import json
 import re
 
-from settings import RESOURCES, SITE, TOKEN, config
+from settings import RESOURCES, SITE, TOKEN, VERSION, config
 
 
 def read(name):
@@ -58,7 +58,9 @@ def policy(page):
 
 def control_page(remote, home=""):
     # home is set when the admin page is hosted somewhere else
-    return render("app", token="" if remote else TOKEN, remote="yes" if remote else "", home=home)
+    return render(
+        "app", token="" if remote else TOKEN, remote="yes" if remote else "", home=home, version=VERSION
+    )
 
 
 def publish():

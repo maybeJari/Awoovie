@@ -43,7 +43,7 @@ class Posters:
         return f"{kind}|{title}|{'' if kind == 'tv' else info['year'] or ''}"
 
     def fetch(self, url, headers=None, data=None):
-        agent = "Awoovie/2.0 (personal media library; Python urllib)"
+        agent = "Awoovie (personal media library; Python urllib)"
         headers = {"User-Agent": agent, **(headers or {})}
         if data is not None:
             data = json.dumps(data).encode()

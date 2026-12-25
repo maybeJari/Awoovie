@@ -74,6 +74,8 @@ filled in under Settings. The tray icon and starting with the system are for Win
 | `src/jellyfin.py`, `src/hosting.py` | Shared Jellyfins, the website on your own hosting |
 | `src/pages` | The pages, with the PHP in `hosting` |
 
+The version number is `VERSION` in `src/settings.py`. Change it before building a new release.
+
 Python is formatted with `black -l 110`, the pages with
 `prettier --print-width 110 --single-quote`.
 

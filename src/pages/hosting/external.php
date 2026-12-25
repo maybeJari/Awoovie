@@ -24,7 +24,7 @@ function fetch_json($url, $params = [], $timeout = 12)
         CURLOPT_MAXREDIRS => 4,
         CURLOPT_TIMEOUT => $timeout,
         CURLOPT_ENCODING => '',
-        CURLOPT_USERAGENT => 'Awoovie/2.0 (personal media library)',
+        CURLOPT_USERAGENT => 'Awoovie (personal media library)',
         CURLOPT_HTTPHEADER => ['Accept: application/json'],
     ]);
     $text = curl_exec($request);
