@@ -1,7 +1,7 @@
 # passwords, keys, accounts and tunnel settings: never upload these
 /data/
 /server/
-config.yml
+/config.yml
 cert.pem
 *.pem
 *.key
