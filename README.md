@@ -36,8 +36,8 @@ You need Windows 10 or 11, and [Python 3.9 or newer](https://www.python.org/down
 3. Start `Awoovie.exe` and follow the setup. It downloads Caddy and FFmpeg, and Cloudflare Tunnel
    if you want the website to open from outside your home.
 
-To update, put the new files over the old ones and run `build.bat` again. Your settings and
-accounts are in `data` and stay.
+To update, open Settings in the app and press **Update All**. If you change the code yourself, run
+`build.bat` again instead. Your settings and accounts are in `data` and stay.
 
 To give the app to a friend, send only `Awoovie.exe`. They put it in a folder of its own and start it.
 Windows may show a blue warning because the app is not signed: **More info > Run anyway**.
@@ -75,7 +75,8 @@ filled in under Settings. The tray icon and starting with the system are for Win
 | `src/jellyfin.py`, `src/hosting.py` | Shared Jellyfins, the website on your own hosting |
 | `src/pages` | The pages, with the PHP in `hosting` |
 
-The version number is `VERSION` in `src/settings.py`. Change it before building a new release.
+The version number is `VERSION` in `src/settings.py`. Change it before building a new release. The updater
+in the app needs a release with the tag `v` and that number, and the file `Awoovie.exe`.
 
 PyInstaller, which makes the exe, is the only package it needs. Its version is in `requirements.txt`, and
 Dependabot opens a pull request when there is a newer one.

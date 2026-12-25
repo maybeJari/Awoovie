@@ -27,6 +27,23 @@ themoviedb.org (account settings > API) and paste it into Settings.
 
 The version you are running is at the bottom of Settings. Include it when you report a bug.
 
+## Updates
+
+The app looks for updates once a day, and a number next to Settings says how many there are. Nothing
+is installed until you press "Update" or "Update All" at the top of Settings. It updates Awoovie, Caddy,
+Cloudflare Tunnel and FFmpeg from their GitHub releases. Updates can only be installed on the PC, not
+from the admin page on the website.
+
+- Your settings, accounts and videos stay.
+- The website is offline for a moment, except when only FFmpeg is updated. Updating Awoovie also stops
+  conversions that are running.
+- Each download is checked before it is used. If a new version doesn't start, the old one stays.
+- FFmpeg has a new build every day, so it is only offered when yours is over a month old.
+- If you chose your own copy of a program in Settings, it is left alone. The new one goes into the
+  `server` folder and is used from then on.
+
+Turn off "Look for Updates Every Day" in Settings to only check when you open Settings.
+
 ## Links and privacy
 
 - Links to converted videos play without signing in, because VRChat players can't sign in.

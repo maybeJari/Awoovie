@@ -27,6 +27,7 @@ function say(text) {
 const timers = [];
 const every = (run, ms) => timers.push(setInterval(run, ms));
 // the hosted website keeps changes while the host is off, and tries it again now and then
+let updating = false; // the app starts again by itself then
 let away = false,
   tryAgain = 0;
 function setAway(on) {
@@ -66,7 +67,7 @@ async function api(name, data = {}) {
   if (remote && r.status === 401) location = hosted ? 'logout.php' : '/login';
   if (!remote && r.status === 403) {
     // the app was restarted and has its own new window
-    window.close();
+    if (!updating) window.close();
     setTimeout(() => location.reload(), 500);
   }
   const out = await r.json();
@@ -323,6 +324,7 @@ function drawQueue(jobs) {
   else clear?.remove();
 }
 
+let running = 0;
 async function poll() {
   const s = await api('status');
   publicUrl = s.public_url;
@@ -350,6 +352,9 @@ async function poll() {
   wishCount = s.wishes;
   $('wishcount').hidden = !wishCount;
   $('wishcount').textContent = wishCount;
+  $('updatecount').hidden = remote || !s.updates;
+  $('updatecount').textContent = s.updates;
+  running = s.jobs.filter((j) => j.state === 'queued' || j.state === 'running').length;
   $('hide').hidden = remote || !s.tray;
   if (away)
     $('away').textContent =
@@ -1033,6 +1038,7 @@ const FIELDS = [
   ['tunnel_mode', 'Who Can Open the Website', 'choice', SHARING],
   ['local_network', 'Allow Devices on Your Home Network', 'check'],
   ['start_servers', 'Start Server When App Opens', 'check'],
+  ['check_updates', 'Look for Updates Every Day', 'check'],
   ['autostart', 'Start with Windows, Hidden Next to the Clock', 'check'],
   ['caddy', 'Caddy Program', 'program'],
   ['cloudflared', 'Cloudflared Program', 'program'],
@@ -1084,7 +1090,10 @@ async function loadSettings() {
     $('set-local_network')
       .closest('.group')
       .append(el('p', { className: 'dim', textContent: `Address at home: ${s.local_address}` }));
-  if (!remote) showHosting();
+  if (!remote) {
+    showHosting();
+    loadUpdates();
+  }
   if (remote)
     $('form').append(
       el('p', {
@@ -1133,6 +1142,91 @@ function showHosting() {
     for (const name of names) $('set-' + name).closest('.field').hidden = !on;
   };
   mode.onchange();
+}
+// ---- updates
+const NAMES = { Cloudflare: 'Cloudflare Tunnel' };
+let lastCheck = 0,
+  triesLeft = 90;
+async function loadUpdates(now = false) {
+  const u = await api('updates', { now: now || !lastCheck });
+  lastCheck = u.checked || lastCheck || 1;
+  drawUpdates(u);
+  if (u.busy) return setTimeout(followUpdate, 700);
+  // the programs may be somewhere else now
+  if (updating) loadSettings();
+  updating = false;
+}
+async function followUpdate() {
+  try {
+    await loadUpdates();
+    triesLeft = 90;
+  } catch (error) {
+    // gone while it restarts. The new one doesn't know this window, and api() opens the page again
+    if (!(error instanceof TypeError) || !updating) return;
+    if (--triesLeft > 0) return setTimeout(followUpdate, 1000);
+    $('updates').replaceChildren(
+      el('h3', { textContent: 'Updates' }),
+      el('p', { className: 'bad', textContent: 'Awoovie did not start again. Open Awoovie.exe yourself.' }),
+    );
+  }
+}
+async function update(names) {
+  const app = names.includes('Awoovie');
+  const stops = app && running ? ` ${running} conversion${running === 1 ? '' : 's'} will be stopped.` : '';
+  const text = names.every((n) => n === 'FFmpeg')
+    ? 'The website stays online.'
+    : `The website is offline for a moment.${stops}`;
+  if (!(await sure('Install Updates?', text, 'Update', !!stops))) return;
+  updating = true;
+  await api('update', { names });
+  loadUpdates();
+}
+function drawUpdates(u) {
+  const waiting = u.items.filter((i) => i.update).map((i) => i.name);
+  const row = (i) => {
+    const text = i.error || (i.update || i.manual ? `${i.new} Is Available` : i.new && 'Up to Date');
+    const button = i.manual
+      ? el('button', { textContent: 'Open Download', onclick: () => window.open(i.manual, '_blank') })
+      : el('button', { textContent: 'Update', disabled: u.busy, onclick: () => update([i.name]) });
+    button.hidden = !i.update && !i.manual;
+    return el(
+      'div',
+      { className: 'field' },
+      el('span', {}, NAMES[i.name] || i.name, el('small', { className: 'dim', textContent: i.now })),
+      el(
+        'div',
+        { className: 'row' },
+        el('span', { className: i.error ? 'bad' : i.update || i.manual ? '' : 'ok', textContent: text }),
+        button,
+      ),
+    );
+  };
+  const all = el('button', {
+    className: 'primary',
+    textContent: 'Update All',
+    disabled: u.busy,
+    onclick: () => update(waiting),
+  });
+  all.hidden = waiting.length < 2;
+  const progress = el('div', { className: 'job' }, el('span', { textContent: u.stage }));
+  if (u.progress)
+    progress.append(
+      el('span', { className: 'dim', textContent: u.progress + '%' }),
+      el('div', { className: 'track' }, el('i', { style: `width:${u.progress}%` })),
+    );
+  $('updates').hidden = false;
+  $('updates').replaceChildren(
+    el('h3', { textContent: 'Updates' }),
+    ...u.items.map(row),
+    ...(u.busy ? [progress] : []),
+    ...(u.error ? [el('p', { className: 'bad', textContent: u.error })] : []),
+    el(
+      'div',
+      { className: 'bar' },
+      all,
+      el('button', { textContent: 'Check Now', disabled: u.busy, onclick: () => loadUpdates(true) }),
+    ),
+  );
 }
 $('form').onsubmit = async (e) => {
   e.preventDefault();
@@ -1370,7 +1464,7 @@ every(
     } catch (error) {
       // the app was closed from outside, for example by build.bat
       if (!(error instanceof TypeError)) return;
-      if (!remote && ++misses > 2) window.close();
+      if (!remote && !updating && ++misses > 2) window.close();
       if (remote) {
         $('s-caddy').className = 'pill';
         $('why').textContent = 'Host Server is Offline';

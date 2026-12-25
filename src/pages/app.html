@@ -132,7 +132,7 @@
             <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
             <circle cx="15" cy="7" r="2.200" />
             <circle cx="9" cy="17" r="2.200" /></svg
-          >Settings
+          >Settings <span id="updatecount" class="count" hidden></span>
         </button>
         <button data-tab="logs">
           <svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h8" /></svg>Logs
@@ -335,6 +335,7 @@
       </section>
       <section id="settings" hidden>
         <h2>Settings</h2>
+        <div id="updates" class="group" hidden></div>
         <form id="form"></form>
         <p class="dim">Awoovie {{version}}</p>
       </section>

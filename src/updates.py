@@ -1,0 +1,261 @@
+import os
+import re
+import shutil
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+import firstrun
+import media
+from services import services
+from settings import FROZEN, PROGRAMS, VERSION, config, log, save_config
+
+APP = "Awoovie"
+APP_DOWNLOAD = ("maybeJari/Awoovie", r"Awoovie\.exe")
+WINDOWS = os.name == "nt"
+# setting of the program, and how it is asked for its version
+PROGRAM_VERSIONS = {
+    "Caddy": ("caddy", "version"),
+    "Cloudflare": ("cloudflared", "--version"),
+    "FFmpeg": ("ffmpeg", "-version"),
+}
+FFMPEG_AGE = 30 * 86400  # there is a new one every day
+
+
+def numbers(version):
+    return [int(n) for n in re.findall(r"\d+", version)]
+
+
+def ask_version(program, flag):
+    answer = media.run([program, flag], timeout=60)
+    text = answer.stdout.decode("utf-8", "replace")
+    if answer.returncode or not text:
+        raise RuntimeError(f"{Path(program).name} does not start")
+    return re.sub(r"^\w+ version |^v", "", text.splitlines()[0]).split()[0]
+
+
+def built(program, version):
+    # daily builds have their date in the version, others go by the date of the file
+    m = re.search(r"(20\d\d)-?([01]\d)-?([0-3]\d)", version)
+    try:
+        return datetime(*map(int, m.groups())).timestamp()
+    except (AttributeError, ValueError):
+        return os.path.getmtime(program)
+
+
+def clean_environment():
+    # or a new exe thinks it is a part of this one and uses its unpacked files
+    return {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+
+
+def old_name(path):
+    return path.with_name(f"{path.stem}-before-update{path.suffix}")
+
+
+def swap(fresh, target):
+    # windows does not replace a program that is running, but it can be renamed
+    kept = old_name(target)
+    kept.unlink(missing_ok=True)
+    if target.exists():
+        target.replace(kept)
+    try:
+        fresh.replace(target)
+    except OSError:
+        swap_back(target)
+        raise
+
+
+def swap_back(target):
+    if old_name(target).exists():
+        target.unlink(missing_ok=True)
+        old_name(target).replace(target)
+
+
+class Updates:
+    def __init__(self):
+        self.items = []
+        self.checked = 0
+        self.stage = self.error = ""
+        self.progress = 0
+        self.lock = threading.Lock()
+        self.found = lambda names: None
+        self.restart = None  # app.py knows how
+
+    def overview(self):
+        return {
+            "items": self.items,
+            "checked": self.checked,
+            "stage": self.stage,
+            "progress": self.progress,
+            "error": self.error,
+            "busy": self.lock.locked(),
+        }
+
+    def waiting(self):
+        return [i["name"] for i in self.items if i["update"]]
+
+    def _run(self, work, *args):
+        # one thing at a time, the window follows it with overview()
+        if not self.lock.acquire(blocking=False):
+            return
+        self.error, self.progress = "", 0
+
+        def run():
+            try:
+                work(*args)
+            except Exception as error:
+                self.error = str(error)
+                log("Could not update", "error", error)
+            finally:
+                self.stage = ""
+                self.lock.release()
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def check(self):
+        self._run(self._check)
+
+    def install(self, names):
+        self._run(self._install, names)
+
+    def watch(self):
+        time.sleep(60)
+        while True:
+            if config["check_updates"] and config["setup_done"]:
+                before = self.waiting()
+                self.check()
+                with self.lock:
+                    fresh = [name for name in self.waiting() if name not in before]
+                if fresh:
+                    self.found(fresh)
+            time.sleep(86400)
+
+    def _check(self):
+        self.stage = "Checking for Updates"
+        items = [self._look(APP, self._app)]
+        for name, (key, _) in PROGRAM_VERSIONS.items():
+            # other systems update these by themselves
+            if WINDOWS and shutil.which(config[key]):
+                items.append(self._look(name, self._program))
+        self.items, self.checked = items, time.time()
+
+    def _look(self, name, find):
+        item = {"name": name, "now": "", "new": "", "update": False, "manual": "", "error": ""}
+        try:
+            item.update(find(name))
+        except Exception as error:
+            log(f"Could not check {name} for updates", "warning", error, simple=False)
+            item["error"] = "Could not check this one. Try again later."
+        return item
+
+    def _app(self, name):
+        release, asset = firstrun.newest(name, *APP_DOWNLOAD)
+        new = release["tag_name"].lstrip("v")
+        update = numbers(new) > numbers(VERSION)
+        manual = "" if WINDOWS and FROZEN else release["html_url"]
+        return {"now": VERSION, "new": new, "update": update and not manual, "manual": update and manual}
+
+    def _program(self, name):
+        key, flag = PROGRAM_VERSIONS[name]
+        repo, pattern, _ = firstrun.PROGRAMS[name]
+        program = shutil.which(config[key])
+        now = ask_version(program, flag)
+        release, asset = firstrun.newest(name, repo, pattern)
+        if name != "FFmpeg":
+            new = release["tag_name"].lstrip("v")
+            return {"now": now, "new": new, "update": numbers(new) > numbers(now)}
+        date = datetime.fromisoformat(asset["updated_at"].replace("Z", "+00:00"))
+        old = date.timestamp() - built(program, now) > FFMPEG_AGE
+        return {"now": now, "new": f"{date:%Y-%m-%d}", "update": old}
+
+    def _install(self, names):
+        wanted = [name for name in self.waiting() if name in names]
+        # the app goes last, it starts again
+        failed = []
+        for name in sorted(wanted, key=lambda name: name == APP):
+            self.stage, self.progress = f"Downloading {name}", 0
+            log(f"Updating {name}")
+            try:
+                self._install_app() if name == APP else self._install_program(name)
+                log(f"Updated {name}", "done")
+            except Exception as error:
+                log(f"Could not update {name}", "error", error)
+                failed.append(f"{name}: {str(error).rstrip('.')}.")
+        self.progress = 0
+        self._check()
+        self.error = " ".join(failed)
+
+    def _show(self, percent):
+        self.progress = percent
+
+    def _install_program(self, name):
+        key, flag = PROGRAM_VERSIONS[name]
+        folder = PROGRAMS / "new"
+        try:
+            found = firstrun.download(name, folder, self._show)
+            ask_version(found[key], flag)
+            self.stage = f"Installing {name}"
+            self._use(found)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def _use(self, found):
+        before = {key: config[key] for key in found}
+        running = services.wanted and "ffmpeg" not in found
+        targets = {key: PROGRAMS / Path(path).name for key, path in found.items()}
+        done = []
+        try:
+            for key, target in targets.items():
+                swap(Path(found[key]), target)
+                done.append(target)
+                config[key] = str(target)
+            if running:
+                services.start()
+                time.sleep(5)
+                if "stopped" in services.status().values():
+                    raise RuntimeError("The server did not start with the new version")
+        except Exception:
+            if running:
+                services.stop()
+            for target in done:
+                swap_back(target)
+            config.update(before)
+            if running:
+                services.start()
+            raise
+        save_config()
+        remove_old(PROGRAMS)
+
+    def _install_app(self):
+        exe = Path(sys.executable)
+        fresh = exe.with_name(f"{exe.stem}-new{exe.suffix}")
+        release, asset = firstrun.newest(APP, *APP_DOWNLOAD)
+        if not asset.get("digest"):
+            raise RuntimeError("This release has no checksum, so it can't be checked")
+        try:
+            firstrun.fetch(APP, asset, fresh, self._show)
+            self.stage = "Installing Awoovie"
+            fresh.chmod(0o755)
+            # answers if it starts here and is the version it should be
+            version = release["tag_name"].lstrip("v")
+            check = media.run([str(fresh), "--check", version], env=clean_environment(), timeout=180)
+            if check.returncode:
+                raise RuntimeError("The new version does not start on this PC, so nothing was changed")
+            self.stage = "Restarting Awoovie"
+            self.restart(exe, fresh)
+            time.sleep(60)  # this one is about to close
+        finally:
+            fresh.unlink(missing_ok=True)
+
+
+def remove_old(folder):
+    for path in folder.glob("*-before-update.exe"):
+        try:
+            path.unlink()
+        except OSError:
+            pass  # still running, the next start removes it
+
+
+updates = Updates()

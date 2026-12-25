@@ -6,6 +6,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+GITHUB = "https://api.github.com"
 # github repo, file to download, {setting: program inside it}
 PROGRAMS = {
     "Caddy": ("caddyserver/caddy", r"caddy_[\d.]+_windows_amd64\.zip", {"caddy": "caddy.exe"}),
@@ -37,28 +38,36 @@ def open_url(url):
     return urllib.request.urlopen(request, timeout=30)
 
 
-def download(name, folder, progress):
-    repo, pattern, settings = PROGRAMS[name]
-    with open_url(f"https://api.github.com/repos/{repo}/releases/latest") as response:
-        assets = json.loads(response.read())["assets"]
-    asset = next((a for a in assets if re.fullmatch(pattern, a["name"])), None)
+def newest(name, repo, pattern):
+    with open_url(f"{GITHUB}/repos/{repo}/releases/latest") as response:
+        release = json.loads(response.read())
+    asset = next((a for a in release["assets"] if re.fullmatch(pattern, a["name"])), None)
     if not asset:
         raise RuntimeError(f"Could not find the {name} download")
+    return release, asset
 
+
+def fetch(name, asset, path, progress):
+    checksum, done = hashlib.sha256(), 0
+    with open_url(asset["browser_download_url"]) as response, open(path, "wb") as f:
+        while chunk := response.read(1 << 18):
+            f.write(chunk)
+            checksum.update(chunk)
+            done += len(chunk)
+            progress(done * 100 // max(asset["size"], 1))
+    expected = (asset.get("digest") or "").removeprefix("sha256:")
+    if done != asset["size"] or expected and checksum.hexdigest() != expected:
+        raise RuntimeError(f"The {name} download was damaged. Try again")
+
+
+def download(name, folder, progress):
+    repo, pattern, settings = PROGRAMS[name]
+    _, asset = newest(name, repo, pattern)
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     part = folder / (asset["name"] + ".part")
-    checksum, done = hashlib.sha256(), 0
     try:
-        with open_url(asset["browser_download_url"]) as response, open(part, "wb") as f:
-            while chunk := response.read(1 << 18):
-                f.write(chunk)
-                checksum.update(chunk)
-                done += len(chunk)
-                progress(done * 100 // max(asset["size"], 1))
-        expected = (asset.get("digest") or "").removeprefix("sha256:")
-        if done != asset["size"] or expected and checksum.hexdigest() != expected:
-            raise RuntimeError(f"The {name} download was damaged. Try again.")
+        fetch(name, asset, part, progress)
         return unpack(part, folder, settings, asset["name"].endswith(".zip"))
     finally:
         part.unlink(missing_ok=True)

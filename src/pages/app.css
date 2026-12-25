@@ -1251,3 +1251,21 @@ dialog[open]::backdrop {
   width: 40px;
   border-radius: 5px;
 }
+
+#updates .field small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+#updates .row {
+  align-items: center;
+  justify-content: space-between;
+  min-height: 37px;
+}
+#updates .job {
+  padding: 10px 0;
+  margin: 0;
+  animation: none;
+}
+#updates .bar {
+  margin: 10px 0 6px;
+}
