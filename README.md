@@ -50,8 +50,7 @@ permissions to pick.
 `data` and `server` hold passwords, keys and tunnel settings. The included `.gitignore` leaves them
 out. Don't upload them, and don't send them to anyone.
 
-Found a security problem? Please report it privately to the owner of this repository, not in a
-public issue.
+Found a security problem? Please report it privately, the [security policy](SECURITY.md) says how.
 
 ## Working on the code
 
