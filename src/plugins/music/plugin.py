@@ -13,6 +13,7 @@ from core.settings import DATA, SITE, config
 # what browsers can play as it is
 TYPES = (".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wav")
 COVERS = ("cover", "folder", "front", "album", "albumart")
+TRY_AGAIN = 600  # seconds, for songs that could not be read
 
 
 def from_names(path, root):
@@ -42,6 +43,7 @@ class Music(Plugin):
         self.covers.mkdir(exist_ok=True)
         self.known = media.read_json(self.file, {})
         self.songs, self.text = [], ""
+        self.failed = {}  # song: its stamp, and when to try again
 
     def start(self):
         self.loop(self.refresh, 60, "Could not read the music folder")
@@ -62,22 +64,39 @@ class Music(Plugin):
         root = self.setting("folder")
         files = self._files(root) if root else {}
         self._publish(files, root)
-        new = [p for p, stamp in files.items() if self.known.get(p, {}).get("stamp") != stamp]
+        new = [p for p, stamp in files.items() if self._unread(p, stamp)]
+        found, problem = 0, ""
         for start in range(0, len(new), 100):
             part = new[start : start + 100]
             with ThreadPoolExecutor(4) as pool:
                 tags = list(pool.map(self._tags, part))
-            self.known = {**self.known, **{p: {**t, "stamp": files[p]} for p, t in zip(part, tags)}}
-            media.write_json(self.file, self.known)
-            self._publish(files, root)
-        if new:
-            self.log(f"Found {len(new)} new song(s)", "done")
+            read = {p: {**t, "stamp": files[p]} for p, t in zip(part, tags) if isinstance(t, dict)}
+            for p, t in zip(part, tags):
+                if p not in read:
+                    self.failed[p], problem = (files[p], time.time() + TRY_AGAIN), t
+            if read:
+                found += len(read)
+                self.known = {**self.known, **read}
+                media.write_json(self.file, self.known)
+                self._publish(files, root)
+        if found:
+            self.log(f"Found {found} new song(s)", "done")
+        if len(new) > found:
+            self.log(f"Could not read {len(new) - found} song(s), trying again later", "warning", problem)
         gone = [p for p in self.known if p not in files] if files or not root else []
         if gone:
             self.known = {p: t for p, t in self.known.items() if p in files}
             media.write_json(self.file, self.known)
         if self._make_covers():
             self._publish(files, root)
+
+    def _unread(self, path, stamp):
+        known = self.known.get(path, {})
+        # 1.2.0-pre_release.1 and older also saved songs they could not read, those have no title
+        if known.get("stamp") == stamp and "title" in known:
+            return False
+        failed, again = self.failed.get(path, (None, 0))
+        return failed != stamp or time.time() >= again
 
     @staticmethod
     def _files(root):
@@ -96,8 +115,8 @@ class Music(Plugin):
     def _tags(self, path):
         try:
             found = media.probe(dict(config), path)
-        except (OSError, RuntimeError, ValueError):
-            return {}
+        except (OSError, RuntimeError, ValueError) as error:
+            return error
         audio = next((s for s in found["streams"] if s["codec_type"] == "audio"), {})
         # ogg files keep their tags on the stream
         tags = {**audio.get("tags", {}), **found["format"].get("tags", {})}
