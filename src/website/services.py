@@ -9,6 +9,7 @@ from pathlib import Path
 from website import hosting
 from video import media
 from core.pluginhost import host
+from core.progress import progress
 from core.settings import (
     CONTROL_PORT,
     DATA,
@@ -222,6 +223,7 @@ class Services:
                 for exe in ("caddy.exe", "cloudflared.exe"):
                     media.run(["taskkill", "/f", "/im", exe])
             Path(config["media_dir"]).mkdir(parents=True, exist_ok=True)
+            progress.starting("Starting the Web Server", 75)
             generated = DATA / "Caddyfile"
             generated.write_text(caddyfile(), "utf-8")
             self._launch(
@@ -231,6 +233,8 @@ class Services:
             if self.processes["caddy"].poll() is not None:
                 raise RuntimeError("Caddy did not start. See the log.")
             self.address = ""
+            if config["tunnel_mode"] != "off":
+                progress.starting("Opening the Tunnel", 95)
             if config["tunnel_mode"] == "named":
                 self._named_tunnel()
             elif config["tunnel_mode"] == "quick":
@@ -279,7 +283,9 @@ class Services:
         with self.lock:
             self.wanted = False
             self.address = ""
-            for process in self.processes.values():
+            for name, process in self.processes.items():
+                if name == "tunnel":
+                    progress.closing("Closing the Tunnel", 75)
                 if process.poll() is None:
                     process.terminate()
                     try:

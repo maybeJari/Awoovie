@@ -15,6 +15,7 @@ from website import login
 from core.actions import action, api, autostart, close_everything, set_autostart
 from video.library import background, details, report_gpu, tidy, watch_downloads
 from core.pluginhost import host
+from core.progress import progress
 from website.services import front, services, watchdog
 from core.settings import (
     APP_DIR,
@@ -31,7 +32,7 @@ from core.settings import (
     import_old_password,
     log,
 )
-from core.templates import control_page, publish
+from core.templates import control_page, publish, start_page
 from core.tray import MF_CHECKED, MF_GRAYED, Tray
 from core.updates import clean_environment, remove_old, swap, updates
 from website.web import WebActions, accounts, links, look_for_intros, sessions
@@ -68,8 +69,12 @@ class Handler(BaseHTTPRequestHandler):
                 "image/" + poster[2].replace("jpg", "jpeg"),
                 "private, max-age=86400",
             )
+        if self.path == "/progress":
+            return self._send(200, json.dumps(progress.overview()).encode())
         if self.path != "/":
             return self._send(404, b"{}")
+        if progress.phase == "starting":
+            return self._send(200, start_page().encode(), "text/html")
         self._send(200, control_page(remote=False).encode(), "text/html")
 
     def do_POST(self):
@@ -152,8 +157,23 @@ def shut_down():
 
 @action
 def quit(data):
-    close_everything()
-    threading.Timer(0.7, shut_down).start()
+    # the window follows it with /progress
+    if progress.close():
+        threading.Thread(target=close_app, daemon=True).start()
+
+
+def close_app():
+    window = find_window(OPEN) or find_window(CLOSING)
+    try:
+        close_everything()
+    finally:
+        progress.closed()
+        # time for the window to notice and say goodbye
+        if window and progress.seen.wait(3):
+            time.sleep(1.6)
+        else:
+            time.sleep(0.4)
+        shut_down()
 
 
 def restart(exe, fresh):
@@ -252,7 +272,16 @@ if __name__ == "__main__":
         if show:
             open_window()
         sys.exit()
+    # the window opens right away and shows how far the rest is
+    serving = threading.Thread(target=server.serve_forever, daemon=True)
+    serving.start()
+    if show:
+        open_window()
+    if os.name == "nt":
+        threading.Thread(target=watch_window, daemon=True).start()
+    progress.starting("Loading Plugins", 10)
     host.load()
+    progress.starting("Preparing the Sign-In", 30)
     try:
         login_server = Server(
             ("127.0.0.1", LOGIN_PORT),
@@ -269,11 +298,16 @@ if __name__ == "__main__":
     tray.start()
     updates.restart, updates.found = restart, tell_updates
     remove_old(PROGRAMS)
-    threading.Timer(20, remove_old, (APP_DIR,)).start()  # the old one may still be closing
+    cleaning = threading.Timer(20, remove_old, (APP_DIR,))  # the old one may still be closing
+    cleaning.daemon = True  # or quitting waits for it
+    cleaning.start()
     if updated:
         log(f"Awoovie was updated to {VERSION}", "done")
+    progress.starting("Starting Plugins", 40)
     host.start()
+    progress.starting("Preparing the Website", 55)
     publish()
+    progress.starting("Tidying Up", 65)
     tidy()
     threading.Thread(target=hosting.keep_current, daemon=True).start()
     threading.Thread(target=hosting.watch_online, daemon=True).start()
@@ -284,17 +318,16 @@ if __name__ == "__main__":
     threading.Thread(target=report_gpu, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     threading.Thread(target=updates.watch, daemon=True).start()
-    if os.name == "nt":
-        threading.Thread(target=watch_window, daemon=True).start()
-    if (config["start_servers"] or "--start-server" in sys.argv) and config["setup_done"]:
+    wanted = (config["start_servers"] or "--start-server" in sys.argv) and config["setup_done"]
+    if wanted and not progress.leaving():
         try:
             services.start()
         except Exception as error:
             log(f"Server not started: {error}", "error")
-    if show:
-        threading.Timer(0.5, open_window).start()
+    progress.ready()
     try:
-        server.serve_forever()
+        while serving.is_alive():
+            serving.join(1)
     finally:
         tray.stop()
         close_everything()

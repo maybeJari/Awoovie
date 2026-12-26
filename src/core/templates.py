@@ -67,6 +67,10 @@ def control_page(remote, home=""):
     return render("app/app", host.app_page(), version=VERSION, **about)
 
 
+def start_page():
+    return render("app/start")
+
+
 def web_page(home, tabs, admin):
     return render("website/web", host.page(), home=home, tabs=tabs, admin=admin)
 

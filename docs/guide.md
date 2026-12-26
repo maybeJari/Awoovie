@@ -23,6 +23,9 @@ To start with Windows and stay hidden there, turn on "Start with Windows" in Set
 that menu. "Quit App" does the same as the X, but asks first. Without Microsoft Edge the app opens
 in a normal browser tab, and closing that tab does not quit it.
 
+While the app starts, and after "Quit App", the window shows what it is doing and how far it is. With the X
+the window is gone at once, and the rest stops in the background.
+
 Posters are found without any setup. For the best results, get a free API key at
 themoviedb.org (account settings > API) and paste it into Settings.
 

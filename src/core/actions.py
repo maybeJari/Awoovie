@@ -39,6 +39,7 @@ from core.settings import (
     save_config,
 )
 from core.templates import publish
+from core.progress import progress
 from core.updates import updates
 from website.web import (
     ADMIN_SETTINGS,
@@ -240,6 +241,7 @@ def save_settings(data):
 def status(data):
     return {
         "services": services.status(),
+        "closing": progress.leaving(),
         "service_error": services.error,
         "jobs": [{**j, **title_info(j["path"])} for j in list(converter.jobs)],
         "public_url": front(),
@@ -677,8 +679,11 @@ hosting.make_change, hosting.control = make_change, for_hosting
 
 
 def close_everything():
+    progress.closing("Stopping Videos", 10)
     streams.close_all()
+    progress.closing("Stopping Conversions", 30)
     converter.cancel_all()
+    progress.closing("Stopping the Website", 50)
     services.stop()
 
 

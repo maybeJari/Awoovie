@@ -1,0 +1,174 @@
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  background: radial-gradient(circle at 50% 42%, #221c38, var(--bg) 60%);
+  text-align: center;
+  animation: splash-in 0.3s var(--ease);
+  transition: opacity 0.35s;
+}
+.splash.leaving {
+  opacity: 0;
+}
+.splash h1 {
+  margin: 22px 0 26px;
+  font-size: 30px;
+  letter-spacing: -0.02em;
+}
+.splash p {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  width: min(300px, 80vw);
+  min-height: 21px;
+  margin: 12px 0 0;
+  color: var(--dim);
+}
+.splash .percent {
+  font-variant-numeric: tabular-nums;
+}
+/* the logo howls, the rings are the sound. They go back in when the app closes. */
+.howl {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 150px;
+  height: 150px;
+  transition: transform 0.35s var(--ease);
+}
+.howl svg {
+  width: 84px;
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 10;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 6px 24px #8b7bff66);
+  animation: howl 1.8s ease-in-out infinite;
+}
+.howl i {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  animation: ring 2.4s ease-out infinite;
+}
+.howl i:nth-child(2) {
+  animation-delay: 0.8s;
+}
+.howl i:nth-child(3) {
+  animation-delay: 1.6s;
+}
+.closing .howl i {
+  animation-direction: reverse;
+  animation-timing-function: ease-in;
+}
+.starting.leaving .howl {
+  transform: scale(1.25);
+}
+.closing.leaving .howl {
+  transform: scale(0.6);
+}
+.rail {
+  width: min(300px, 80vw);
+  height: 6px;
+  border-radius: 6px;
+  background: var(--raise);
+  overflow: hidden;
+}
+.rail b {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--accent) 30%, #c9c1ff 50%, var(--accent) 70%) 0 0 / 300px 100%;
+  animation: shine 1.4s linear infinite;
+  transition: width 0.5s var(--ease);
+}
+.splash.stopped p {
+  justify-content: center;
+}
+.splash.stopped :is(.howl i, .rail) {
+  display: none;
+}
+.splash.stopped .howl svg {
+  animation: none;
+  opacity: 0.4;
+}
+@keyframes splash-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes howl {
+  50% {
+    transform: scale(1.07) rotate(-4deg);
+  }
+}
+@keyframes ring {
+  from {
+    transform: scale(0.55);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+@keyframes shine {
+  to {
+    background-position: 300px 0;
+  }
+}
+/* nothing moves or grows for people who turned that off in Windows, it only fades */
+@keyframes glow {
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes ripple {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  40% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash .howl svg {
+    animation: glow 2.4s ease-in-out infinite !important;
+  }
+  .splash .howl i {
+    animation: ripple 2.4s ease-in-out infinite !important;
+  }
+  .splash .howl i:nth-child(1) {
+    transform: scale(0.8);
+  }
+  .splash .howl i:nth-child(2) {
+    transform: scale(1.1);
+    animation-delay: 0.4s !important;
+  }
+  .splash .howl i:nth-child(3) {
+    transform: scale(1.4);
+    animation-delay: 0.8s !important;
+  }
+  .splash.closing .howl i:nth-child(1) {
+    animation-delay: 0.8s !important;
+  }
+  .splash.closing .howl i:nth-child(3) {
+    animation-delay: 0s !important;
+  }
+  .splash .rail b {
+    animation: none !important;
+  }
+  .splash.leaving .howl {
+    transform: none;
+  }
+  .splash.stopped .howl svg {
+    animation: none !important;
+  }
+}

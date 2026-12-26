@@ -327,6 +327,7 @@ function drawQueue(jobs) {
 let running = 0;
 async function poll() {
   const s = await api('status');
+  if (!remote && s.closing) return showClosing(); // from the icon next to the clock, or build.bat
   publicUrl = s.public_url;
   shareUrl = s.share_url;
   for (const n of ['caddy', 'tunnel']) {
@@ -1280,17 +1281,20 @@ $('hide').onclick = async () => {
 };
 $('quit').onclick = async () => {
   if (!(await sure('Quit Awoovie?', 'This stops the website and any conversions.', 'Quit'))) return;
+  await api('quit');
+  showClosing();
+};
+let leaving = false;
+async function showClosing() {
+  if (leaving) return;
+  leaving = true;
   timers.forEach(clearInterval);
   document.title = 'Awoovie is closing';
-  await api('quit');
-  window.close();
-  document.body.replaceChildren(
-    el('p', {
-      textContent: 'Awoovie has quit. You can close this window.',
-      style: 'padding:30px',
-    }),
-  );
-};
+  $('dlg').close();
+  const view = splash('closing');
+  await followProgress(view, 'closed');
+  sayGoodbye(view);
+}
 let misses = 0;
 every(
   async () => {
