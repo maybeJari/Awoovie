@@ -1,0 +1,690 @@
+import base64
+import html
+import importlib.util
+import json
+import posixpath
+import re
+import shutil
+import sys
+import threading
+import urllib.parse
+import zlib
+from pathlib import Path
+
+from core.settings import APP_DIR, DATA, SRC, VERSION, config, log, save_config
+
+# the ones that come with the app, and where added and updated ones go. See docs/plugins.md
+BUNDLED, ADDED = SRC / "plugins", APP_DIR / "plugins"
+MANIFEST = "plugin.json"
+ICONS = {"icon.svg": "image/svg+xml", "icon.png": "image/png", "icon.webp": "image/webp"}
+# kind of setting: what it is when nobody has chosen anything
+KINDS = {"text": "", "password": "", "folder": "", "number": 0, "check": False, "choice": ""}
+# what a script of a plugin gets, scope.js makes them
+SCOPE = "pluginId, pluginIcon, $, store, keepChoice"
+GITHUB = re.compile(
+    r"(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/tree/([\w.-]+)(/[\w./-]+?)?)?/?"
+)
+
+
+class Offline(Exception):
+    # something a plugin needs is not answering, the text is shown to the visitor
+    pass
+
+
+class Reply:
+    # what web() returns when it is not something for json
+    def __init__(self, data, kind="text/plain; charset=utf-8", headers=None):
+        self.data, self.kind, self.headers = data, kind, headers or {}
+
+
+class Request:
+    # path is what comes after /web/plugin/<id>/, body is None unless the page has sent something
+    def __init__(self, user, path, query, body=None, admin=False):
+        self.user, self.path, self.query, self.body, self.admin = user, path, query, body, admin
+
+
+class Plugin:
+    # what every plugin can do, plugin.py makes a class from this one
+    paths = ()  # addresses on the website that only work while it is on
+    beacons = ()  # what a page may still send to web() while it is being closed, others can fake these
+
+    def __init__(self, host, about, folder):
+        self.host, self.about, self.folder = host, about, folder
+        self.id, self.name = about["id"], about["name"]
+        self.wake, self._stopped = threading.Event(), threading.Event()
+        self.setup()
+
+    def setup(self):
+        pass
+
+    # ---- things to use
+
+    def setting(self, key):
+        return self.host.setting(self.id, key)
+
+    @property
+    def data(self):
+        # a folder for its own files, updates leave it alone
+        folder = DATA / "plugins" / self.id
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def log(self, text, kind="server", detail="", simple=True):
+        log(text, kind, detail, simple)
+
+    def loop(self, run, seconds, problem):
+        # does something now, every so many seconds and whenever wake is set, until the plugin is turned off
+        stopped = self._stopped
+
+        def work():
+            while not stopped.is_set():
+                try:
+                    run()
+                except Exception as error:
+                    self.log(problem, "warning", error)
+                self.wake.wait(seconds)
+                self.wake.clear()
+
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---- things to fill in
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def check_settings(self, new):
+        # raise ValueError with a text for the owner when something is not right
+        pass
+
+    def settings_changed(self):
+        self.wake.set()
+
+    def rescan(self):
+        # someone pressed refresh on the website
+        self.wake.set()
+
+    def tab(self, user):
+        # whether this person sees its tab
+        return True
+
+    def status(self, user):
+        # for the page of this person, every few seconds. It ends up in status() of page.js
+        return None
+
+    def badge(self):
+        # how many things are waiting for the owner, shown in the app
+        return 0
+
+    def routes(self):
+        # folders the web server sends files from: [{"at": "music", "folder": ..., "types": (".mp3",)}]
+        return []
+
+    def playing(self, wanted, user):
+        # what the log says about something that is open on a page: ("reading", "Dracula")
+        return None
+
+    def web(self, request):
+        # answers ask('web/plugin/<id>/...') of page.js, only for people who are signed in
+        raise LookupError("Not found")
+
+    def app(self, do, data):
+        # answers askPlugin(do, data) of app.js, in the app and for the admin
+        raise ValueError("Unknown action")
+
+    def account_removed(self, user):
+        pass
+
+    def account_renamed(self, old, new):
+        pass
+
+
+def numbers(version):
+    return [int(n) for n in re.findall(r"\d+", version)]
+
+
+def github(link):
+    # owner, repo, branch and folder, None when it is not a link to github
+    m = GITHUB.fullmatch(link.strip())
+    if not m or ".." in link:
+        return None
+    return m[1], m[2], m[3] or "HEAD", (m[4] or "").strip("/")
+
+
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def full_id(about):
+    # two people can choose the same id, so whose it is goes into it as well. The ones of the app have no "--".
+    if about["github"]:
+        return f"{about['id']}--{slug(github(about['github'])[0])}"
+    author = about["author"].strip().lower()
+    short = slug(author)
+    if short != author.replace(" ", "-"):
+        # names with other letters would all end up the same
+        short = f"{short}-{zlib.crc32(author.encode()):08x}".strip("-")
+    return f"{about['id']}--by-{short}"
+
+
+def check_manifest(about):
+    if not isinstance(about, dict):
+        raise ValueError(f"{MANIFEST} is not right")
+    text = {k: about.get(k, "") for k in ("id", "name", "version", "github", "author", "description", "app")}
+    wrong = next((k for k, v in text.items() if not isinstance(v, str)), None)
+    if wrong:
+        raise ValueError(f"{wrong} in {MANIFEST} must be text")
+    if not re.fullmatch(r"[a-z][a-z0-9]*(-[a-z0-9]+)*", text["id"]) or len(text["id"]) > 30:
+        raise ValueError(f"id in {MANIFEST} may only have small letters, numbers and single dashes")
+    if not text["name"].strip():
+        raise ValueError(f"{MANIFEST} has no name")
+    if not re.fullmatch(r"\d+(\.\d+){0,3}", text["version"]):
+        raise ValueError(f"version in {MANIFEST} must look like 1.0.0")
+    if text["github"] and not github(text["github"]):
+        raise ValueError(f"github in {MANIFEST} is not a link to GitHub")
+    if not text["github"] and not text["author"].strip():
+        raise ValueError(f"{MANIFEST} needs an author or a GitHub link, to tell it apart from other plugins")
+    tab, fields = about.get("tab"), about.get("settings", [])
+    if tab is not None and not isinstance(tab, dict):
+        raise ValueError(f"tab in {MANIFEST} is not right")
+    if not isinstance(fields, list):
+        raise ValueError(f"settings in {MANIFEST} must be a list")
+    settings = []
+    for field in fields:
+        key, kind = (field.get("key"), field.get("type", "text")) if isinstance(field, dict) else (None, "")
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", str(key)) or kind not in KINDS:
+            raise ValueError(f"A setting in {MANIFEST} has no right key or type")
+        choices = field.get("choices", {})
+        if kind == "choice" and not (isinstance(choices, dict) and choices):
+            raise ValueError(f"The setting {key} in {MANIFEST} has no choices")
+        start = field.get("default", next(iter(choices)) if kind == "choice" else KINDS[kind])
+        settings.append(
+            {
+                "key": key,
+                "type": kind,
+                "label": str(field.get("label", key)),
+                "default": to_kind(kind, start),
+                **({"choices": {str(k): str(v) for k, v in choices.items()}} if kind == "choice" else {}),
+            }
+        )
+    if tab is not None:
+        order = tab.get("order", 100)
+        tab = {
+            "name": str(tab.get("name", text["name"])),
+            "place": "main" if tab.get("place") == "main" else "more",
+            "order": order if isinstance(order, (int, float)) else 100,
+        }
+    text["name"] = text["name"].strip()[:40]
+    return {**text, "tab": tab, "settings": settings}
+
+
+def to_kind(kind, value):
+    if kind == "check":
+        return bool(value)
+    if kind == "number":
+        return int(value or 0)
+    return str(value).strip()
+
+
+def read_manifest(folder):
+    try:
+        return check_manifest(json.loads((folder / MANIFEST).read_text("utf-8-sig")))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        raise ValueError(f"{MANIFEST} could not be read") from None
+
+
+class Entry:
+    # a plugin that was found, also when it is off or does not work
+    def __init__(self, about, folder, bundled):
+        # own_id is what its manifest says, id is what everything here uses
+        self.own_id, self.folder, self.bundled = about["id"], folder, bundled
+        self.about = about if bundled else {**about, "id": full_id(about)}
+        self.plugin, self.error, self.started = None, "", False
+
+    @property
+    def id(self):
+        return self.about["id"]
+
+    @property
+    def on(self):
+        # the ones that come with the app start out on, others wait until the owner says so
+        return config["plugins"].get(self.id, {}).get("on", self.bundled)
+
+    def text(self, name):
+        try:
+            return (self.folder / name).read_text("utf-8-sig").strip()
+        except OSError:
+            return ""
+
+
+class Host:
+    def __init__(self):
+        self.entries, self.lock = {}, threading.RLock()
+        self.strange = []  # folders that could not be used
+        self.known = lambda user: False  # whether there is such an account, web.py gives the real one
+
+    @staticmethod
+    def owner():
+        return config["username"].lower()
+
+    # ---- finding and starting them
+
+    def load(self):
+        with self.lock:
+            found, self.strange = {}, []
+            for folder in self._folders(BUNDLED):
+                about = read_manifest(folder)
+                found[about["id"]] = Entry(about, folder, True)
+            for folder in self._folders(ADDED):
+                try:
+                    about = read_manifest(folder)
+                    old = found.get(about["id"])
+                    if not (old and self._is_update(old, folder)):
+                        old = None
+                        twin = found.get(full_id(about))
+                        if twin:
+                            raise ValueError(f"The same plugin is in the folder {twin.folder.name} already")
+                except ValueError as error:
+                    self.strange.append({"folder": folder.name, "error": str(error)})
+                    log(f"The plugin in {folder.name} can't be used", "warning", error)
+                    continue
+                # the app can bring a newer one than the last update did
+                if not old or numbers(about["version"]) > numbers(old.about["version"]):
+                    entry = Entry(about, folder, bool(old))
+                    found[entry.id] = entry
+            self.entries = found
+            self._sort()
+            for entry in list(self.entries.values()):
+                if entry.bundled or entry.on:
+                    self.open(entry)
+
+    @staticmethod
+    def _is_update(old, folder):
+        # a newer one of the app itself. Only the updater makes those, any other folder is someone's own plugin.
+        updated = config["plugins"].get(old.id, {}).get("updated", False)
+        return updated and folder.name == full_id(old.about)
+
+    @staticmethod
+    def _folders(place):
+        if not place.is_dir():
+            return []
+        return sorted(f for f in place.iterdir() if (f / MANIFEST).is_file() and f.name[0] not in "._")
+
+    def _sort(self):
+        def order(entry):
+            tab = entry.about["tab"]
+            return (tab["order"] if tab else 1000, entry.about["name"].lower())
+
+        self.entries = {e.id: e for e in sorted(self.entries.values(), key=order)}
+
+    def open(self, entry):
+        # runs its plugin.py, one that is broken must not stop the rest
+        module = "awoovie_plugin_" + entry.id
+        for name in [n for n in sys.modules if n == module or n.startswith(module + ".")]:
+            del sys.modules[name]
+        entry.plugin, entry.error = None, ""
+        try:
+            if numbers(entry.about["app"]) > numbers(VERSION):
+                raise RuntimeError(f"Needs Awoovie {entry.about['app']} or newer")
+            kind, file = Plugin, entry.folder / "plugin.py"
+            if file.is_file():
+                # as a package, so it can have more files: from .other import something
+                spec = importlib.util.spec_from_file_location(
+                    module, file, submodule_search_locations=[str(entry.folder)]
+                )
+                sys.modules[module] = code = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(code)
+                own = [v for v in vars(code).values() if isinstance(v, type) and v.__module__ == module]
+                kind = next((v for v in own if issubclass(v, Plugin)), None)
+                if not kind:
+                    raise RuntimeError("plugin.py has no class made from Plugin")
+            entry.plugin = kind(self, entry.about, entry.folder)
+        except Exception as error:
+            self._failed(entry, error)
+
+    @staticmethod
+    def _failed(entry, error):
+        entry.error = str(error) or type(error).__name__
+        log(f"The plugin {entry.about['name']} does not work", "error", f"{type(error).__name__}: {error}")
+
+    def start(self):
+        with self.lock:
+            for entry in self.entries.values():
+                if entry.on:
+                    self.start_one(entry)
+
+    def reload(self):
+        # reads the folders again, with everything that changed in them
+        with self.lock:
+            for entry in self.entries.values():
+                self.stop_one(entry)
+            self.load()
+            self.start()
+
+    def start_one(self, entry):
+        if entry.started or not entry.plugin:
+            return
+        entry.plugin._stopped, entry.plugin.wake = threading.Event(), threading.Event()
+        try:
+            entry.plugin.start()
+            entry.started, entry.error = True, ""
+        except Exception as error:
+            entry.plugin._stopped.set()
+            self._failed(entry, error)
+
+    def stop_one(self, entry):
+        if not entry.started:
+            return
+        entry.started = False
+        entry.plugin._stopped.set()
+        entry.plugin.wake.set()
+        try:
+            entry.plugin.stop()
+        except Exception as error:
+            log(f"The plugin {entry.about['name']} did not stop well", "warning", error)
+
+    # ---- using them
+
+    def on(self, name):
+        # the plugin, or None while it is off
+        entry = self.entries.get(name)
+        return entry.plugin if entry and entry.on and entry.started else None
+
+    def get(self, name):
+        # also while it is off, for what has to stay right anyway
+        entry = self.entries.get(name)
+        return entry.plugin if entry else None
+
+    def running(self):
+        return [e.plugin for e in list(self.entries.values()) if e.on and e.started]
+
+    def setting(self, name, key):
+        saved = config["plugins"].get(name, {}).get("settings", {})
+        if key in saved:
+            return saved[key]
+        entry = self.entries.get(name)
+        fields = entry.about["settings"] if entry else []
+        return next(f["default"] for f in fields if f["key"] == key)
+
+    def value(self, name, key, otherwise):
+        return self.setting(name, key) if self.on(name) else otherwise
+
+    def tell(self, name, *args, everyone=False):
+        # everyone means the ones that are off too
+        loaded = [e.plugin for e in list(self.entries.values()) if e.plugin]
+        for plugin in loaded if everyone else self.running():
+            self._safe(plugin, name, None, *args)
+
+    def ask(self, name, *args):
+        # the first one that knows an answer
+        for plugin in self.running():
+            found = self._safe(plugin, name, None, *args)
+            if found:
+                return found
+        return None
+
+    def tabs(self, user):
+        found = {}
+        for plugin in self.running():
+            if plugin.about["tab"]:
+                found[plugin.id] = bool(self._safe(plugin, "tab", False, user))
+        return found
+
+    def statuses(self, user):
+        # every plugin that is on is in it, so an open page notices when one was turned off
+        return {p.id: self._safe(p, "status", None, user) for p in self.running()}
+
+    def badges(self):
+        return {p.id: self._safe(p, "badge", 0) for p in self.running()}
+
+    @staticmethod
+    def _safe(plugin, name, otherwise, *args):
+        try:
+            return getattr(plugin, name)(*args)
+        except Exception as error:
+            log(f"The plugin {plugin.name} had a problem", "warning", f"{name}: {error}")
+            return otherwise
+
+    def serves(self, uri):
+        # files of a plugin that is off are not for anyone
+        path = urllib.parse.unquote(uri.partition("?")[0]).replace("\\", "/").lower()
+        path = posixpath.normpath("/" + path.lstrip("/"))
+        for entry in list(self.entries.values()):
+            if entry.plugin and not (entry.on and entry.started):
+                # an added one only has a place of its own, it can't take addresses from another
+                paths = entry.plugin.paths if entry.bundled else (f"/{entry.id}/",)
+                if any((path + "/").startswith(p.lower().rstrip("/") + "/") for p in paths):
+                    return False
+        return True
+
+    def routes(self):
+        # of all that are loaded, so turning one on or off does not restart the web server
+        found = []
+        for entry in list(self.entries.values()):
+            if not entry.plugin:
+                continue
+            try:
+                for route in entry.plugin.routes():
+                    types = [t for t in route["types"] if re.fullmatch(r"\.\w+", t)]
+                    if re.fullmatch(r"[a-z][a-z0-9-]*", route["at"]) and types:
+                        safe = [t for t in route.get("open", types) if t in types]
+                        at = route["at"] if entry.bundled else f"{entry.id}/{route['at']}"
+                        found.append({**route, "at": at, "types": types, "open": safe})
+            except Exception as error:
+                log(f"The plugin {entry.about['name']} had a problem", "warning", error)
+        return found
+
+    # ---- changing them
+
+    def _saved(self, name):
+        return config["plugins"].setdefault(name, {})
+
+    def entry(self, name):
+        if name not in self.entries:
+            raise ValueError("This plugin is not here anymore")
+        return self.entries[name]
+
+    def toggle(self, name, on):
+        with self.lock:
+            entry = self.entry(name)
+            if on:
+                if not entry.plugin or entry.error:
+                    self.open(entry)
+                if entry.plugin:
+                    self._saved(name)["on"] = True
+                    self.start_one(entry)
+                if entry.error:
+                    self._saved(name)["on"] = False
+                    save_config()
+                    raise RuntimeError(f"{entry.about['name']} could not be turned on: {entry.error}")
+            else:
+                self._saved(name)["on"] = False
+                self.stop_one(entry)
+            save_config()
+            log(f"Turned {'on' if on else 'off'} the plugin {entry.about['name']}")
+
+    def save(self, name, sent, careful=False):
+        # careful is for changes that come from the website, those never touch folders or passwords
+        with self.lock:
+            entry, new = self.entry(name), {}
+            for field in entry.about["settings"]:
+                key, kind = field["key"], field["type"]
+                if key not in sent or careful and kind in ("folder", "password"):
+                    continue
+                try:
+                    value = to_kind(kind, sent[key])
+                except (TypeError, ValueError):
+                    raise ValueError(f"{field['label']} is not a number") from None
+                if kind == "password" and not value:
+                    continue  # empty keeps the old one
+                if kind == "folder" and value and not Path(value).is_dir():
+                    raise ValueError(f"The folder for {entry.about['name']} does not exist")
+                if kind == "choice" and value not in field["choices"]:
+                    raise ValueError(f"Choose something for {field['label']}")
+                new[key] = value
+            if entry.plugin:
+                entry.plugin.check_settings(new)
+            saved = self._saved(name)
+            saved["settings"] = {**saved.get("settings", {}), **new}
+            save_config()
+        if entry.started:
+            entry.plugin.settings_changed()
+
+    def replace(self, about, folder, bundled):
+        # after an update or for a new one
+        with self.lock:
+            entry = Entry(about, folder, bundled)
+            old = self.entries.get(entry.id)
+            if old:
+                self.stop_one(old)
+            if bundled:
+                self._saved(entry.id)["updated"] = True
+            elif not old:
+                # it may have been on before its folder was deleted, the owner has to say so again
+                self._saved(entry.id)["on"] = False
+            save_config()
+            if entry.on or bundled:
+                self.open(entry)
+                if entry.on:
+                    self.start_one(entry)
+            if entry.error and old:
+                self.stop_one(entry)
+                raise RuntimeError(f"The new version does not work: {entry.error}")
+            self.entries[entry.id] = entry
+            self._sort()
+
+    def put_back(self, old):
+        # its folder has to be there again before this
+        with self.lock:
+            self.stop_one(old)
+            if old.bundled or old.on:
+                self.open(old)
+            if old.on:
+                self.start_one(old)
+            self.entries[old.id] = old
+            self._sort()
+
+    def forget(self, name):
+        with self.lock:
+            self.stop_one(self.entry(name))
+            del self.entries[name]
+            config["plugins"].pop(name, None)
+            save_config()
+        shutil.rmtree(DATA / "plugins" / name, ignore_errors=True)
+
+    # ---- showing them
+
+    def overview(self, careful=False):
+        found = []
+        # the ones people added themselves come last
+        for entry in sorted(self.entries.values(), key=lambda e: not e.bundled):
+            about = entry.about
+            fields = [
+                {
+                    **field,
+                    "value": "" if field["type"] == "password" else self.setting(entry.id, field["key"]),
+                    "filled": bool(self.setting(entry.id, field["key"])),
+                }
+                for field in about["settings"]
+                if not careful or field["type"] not in ("folder", "password")
+            ]
+            found.append(
+                {
+                    **{k: about[k] for k in ("id", "name", "version", "author", "description")},
+                    "github": (
+                        "https://" + re.sub(r"^https?://", "", about["github"]) if about["github"] else ""
+                    ),
+                    "on": entry.on,
+                    "bundled": entry.bundled,
+                    "error": entry.error,
+                    "icon": icon_data(entry),
+                    "settings": fields,
+                    "script": (entry.folder / "app.js").is_file(),
+                }
+            )
+        return found
+
+    def page(self):
+        # what the plugins that are on add to the website
+        shown = [e for e in self.entries.values() if e.on and e.started]
+        tabs = {"main": "", "more": ""}
+        for entry in shown:
+            tab = entry.about["tab"]
+            if tab:
+                hidden = " hidden" if tab["place"] == "more" else ""
+                label = icon_html(entry) + html.escape(tab["name"])
+                tabs[tab["place"]] += f'<button data-f="{entry.id}"{hidden}>{label}</button>'
+        return {
+            "main_tabs": tabs["main"],
+            "more_tabs": tabs["more"],
+            "plugin_styles": self._styles(shown, "page.css"),
+            "plugin_html": self._html(shown, "page.html"),
+            "plugin_scripts": self._scripts(shown, "page.js"),
+        }
+
+    def app_page(self):
+        # what they add to the app and the admin page
+        shown = [e for e in self.entries.values() if e.on and e.started]
+        return {
+            "plugin_styles": self._styles(shown, "app.css"),
+            "plugin_html": self._html(shown, "app.html"),
+            "plugin_scripts": self._scripts(shown, "app.js"),
+        }
+
+    def _styles(self, shown, name):
+        return "".join(f"<style>\n{text}\n</style>\n" for text in self._texts(shown, name))
+
+    @staticmethod
+    def _texts(shown, name):
+        return [text for text in (e.text(name) for e in shown) if text]
+
+    @staticmethod
+    def _html(shown, name):
+        # says where the html of each one starts, so its script finds its own elements (see scope.js)
+        found = [(e.id, e.text(name)) for e in shown]
+        parts = [f'<template data-plugin="{i}"></template>\n{text}' for i, text in found if text]
+        return "\n".join([*parts, '<template data-plugin=""></template>'])
+
+    @staticmethod
+    def _scripts(shown, name):
+        # each in a function of its own, so two plugins can use the same names
+        found = []
+        for entry in shown:
+            code = entry.text(name)
+            if code:
+                code = re.sub(r"</(script)", r"<\\/\1", code, flags=re.I)
+                about = json.dumps([entry.id, icon_html(entry)]).replace("<", "\\u003c")
+                found.append(f"<script>\n(({SCOPE}) => {{\n{code}\n}})(...scope(...{about}));\n</script>")
+        return "\n".join(found)
+
+
+def icon_data(entry):
+    # plain is for icons in one color, which take over the color of the page
+    for name, kind in ICONS.items():
+        file = entry.folder / name
+        if file.is_file():
+            data = file.read_bytes()
+            address = f"data:{kind};base64,{base64.b64encode(data).decode()}"
+            return {"url": address, "plain": name == "icon.svg" and b"currentColor" in data}
+    return None
+
+
+def icon_html(entry):
+    # drawn into the page when it has one color, or it could not take over the color of the tab
+    found = icon_data(entry)
+    if not found:
+        return '<svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4" /></svg>'
+    m = re.search(r"<svg\b([^>]*)>(.*)</svg>", entry.text("icon.svg"), re.S) if found["plain"] else None
+    if not m:
+        picture = f'<image href="{found["url"]}" width="24" height="24" />'
+        return f'<svg class="i" viewBox="0 0 24 24">{picture}</svg>'
+    box = re.search(r'viewBox="([-\d. ]+)"', m[1])
+    look = " ".join(
+        re.findall(r'\b(?:fill|stroke|stroke-width|stroke-linecap|stroke-linejoin)="[^"]*"', m[1])
+    )
+    return f'<svg class="i" viewBox="{box[1] if box else "0 0 24 24"}"><g {look}>{m[2].strip()}</g></svg>'
+
+
+host = Host()

@@ -1,0 +1,115 @@
+#reader {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--letters);
+  --page: #100e17;
+  --letters: #ddd8ea;
+}
+#reader[data-look='sepia'] {
+  --page: #f3e8d2;
+  --letters: #46382a;
+}
+#reader[data-look='light'] {
+  --page: #fff;
+  --letters: #1c1a22;
+}
+#reader[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.readerbar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 8px clamp(8px, 2vw, 20px);
+  background: var(--card);
+  color: var(--text);
+  border-bottom: 1px solid var(--line);
+}
+.readerbar b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#reader-chapters {
+  max-width: 34vw;
+}
+#reader-place {
+  min-width: 4ch;
+  color: var(--dim);
+  font-size: 14px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#page {
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: 0;
+}
+.chapter,
+.plain {
+  max-width: 38em;
+  margin: 0 auto;
+  padding: 2.5em 22px 5em;
+  font:
+    var(--size) / 1.65 Georgia,
+    'Times New Roman',
+    serif;
+}
+.plain {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+#page > img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0 auto;
+}
+.sheet {
+  display: block;
+  width: min(100%, 900px);
+  margin: 0 auto 10px;
+  background: #fff;
+}
+#reader-note {
+  position: absolute;
+  inset: 50% 0 auto;
+  text-align: center;
+  color: var(--letters);
+  pointer-events: none;
+}
+#reader:is(.pdf, .cbz, .txt) #reader-chapters,
+#reader:is(.pdf, .cbz) :is(#reader-look, #reader-smaller, #reader-bigger),
+#reader:is(.pdf, .txt) :is(#reader-prev, #reader-next) {
+  display: none;
+}
+@media (max-width: 700px) {
+  .readerbar {
+    flex-wrap: wrap;
+    padding-top: calc(8px + env(safe-area-inset-top));
+  }
+  .readerbar b {
+    flex: 1 0 calc(100% - 215px);
+  }
+  /* the second row */
+  :is(#reader-chapters, #reader-smaller, #reader-bigger, #reader-prev, #reader-next) {
+    order: 1;
+  }
+  #reader-chapters {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+  }
+}

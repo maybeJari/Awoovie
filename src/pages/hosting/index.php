@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/library.php';
+require __DIR__ . '/lib/library.php';
 if (!session()) {
     header('Location: login.php');
     exit();

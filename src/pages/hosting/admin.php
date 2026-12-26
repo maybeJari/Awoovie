@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/auth.php';
+require __DIR__ . '/lib/auth.php';
 $session = session();
 if (!$session || $session['user'] !== $site['admin']) {
     header('Location: ./');

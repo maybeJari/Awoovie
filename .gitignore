@@ -8,6 +8,9 @@ cert.pem
 .env
 Website for Hosting.zip
 
+# plugins you added, the ones of the app are in src/plugins
+/plugins/
+
 # your own media
 /Media/
 /Movies/

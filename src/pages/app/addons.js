@@ -1,0 +1,228 @@
+// the Plugins page of the app. A plugin with an app.js can add something of its own under its settings.
+const panels = new Map(),
+  opened = new Set();
+let addons = [];
+const addPanel = (id, draw) => panels.set(id, draw);
+const askPlugin = (id, ask, data = {}) => api('plugin_ask', { id, do: ask, data });
+
+async function loadPlugins() {
+  const { plugins, strange, folder } = await api('plugins');
+  addons = plugins;
+  $('pfolder').textContent = folder;
+  $('pstrange').replaceChildren(
+    ...strange.map((s) => el('p', { className: 'bad', textContent: `${s.folder}: ${s.error}` })),
+  );
+  $('plist').replaceChildren(...plugins.map(pluginCard));
+}
+function pluginIcon(icon) {
+  const box = el('span', { className: 'picon' });
+  if (!icon) box.textContent = '?';
+  else if (icon.plain) box.append(el('i', { style: `--icon:url(${icon.url})` }));
+  else box.append(el('img', { src: icon.url, alt: '' }));
+  return box;
+}
+// a button that waits for what it does, with the text it has in the meantime
+function working(textContent, busy, run, className = '') {
+  const b = el('button', { type: 'button', textContent, className });
+  b.onclick = async () => {
+    b.disabled = true;
+    b.textContent = busy;
+    try {
+      await run();
+    } catch {
+      // api() has shown it already
+    } finally {
+      b.disabled = false;
+      b.textContent = textContent;
+    }
+  };
+  return b;
+}
+function pluginCard(p) {
+  const details = el('div', { className: 'pdetails', hidden: !opened.has(p.id) || !p.on });
+  const toggle = el('input', { type: 'checkbox', className: 'switch', checked: p.on, ariaLabel: p.name });
+  toggle.onchange = async () => {
+    toggle.disabled = true;
+    try {
+      await togglePlugin(p, toggle.checked);
+    } finally {
+      await loadPlugins();
+    }
+  };
+  const more = el('button', { type: 'button', textContent: 'Settings' });
+  more.hidden = !p.on || !(p.settings.length || panels.has(p.id));
+  more.setAttribute('aria-expanded', !details.hidden);
+  more.onclick = () => {
+    details.hidden = !details.hidden;
+    more.setAttribute('aria-expanded', !details.hidden);
+    details.hidden ? opened.delete(p.id) : opened.add(p.id);
+    if (!details.hidden) fillDetails(details, p);
+  };
+  if (!details.hidden) fillDetails(details, p);
+  const about = [`Version ${p.version}`, p.author && `by ${p.author}`].filter(Boolean).join(' ');
+  const line = el('small', { className: 'dim' }, about);
+  if (p.github)
+    line.append(
+      ' · ',
+      el('a', { href: p.github, target: '_blank', rel: 'noopener', textContent: 'GitHub' }),
+    );
+  if (p.problem) line.append(` · ${p.problem}`);
+  const update = working(
+    `Update to ${p.new}`,
+    'Updating…',
+    async () => {
+      if (!p.bundled && !(await sure(`Update ${p.name}?`, TRUST, 'Update', false))) return;
+      await api('plugin_update', { id: p.id });
+      say(`${p.name} was updated`);
+      await pluginsChanged(p.script);
+    },
+    'primary',
+  );
+  update.hidden = remote || !p.new;
+  const remove = working('Remove', 'Removing…', async () => {
+    const lost = 'Its settings and the files it keeps are deleted too.';
+    if (!(await sure(`Remove ${p.name}?`, lost, 'Remove'))) return;
+    await api('plugin_remove', { id: p.id });
+    await pluginsChanged(p.on && p.script);
+  });
+  remove.classList.add('danger');
+  remove.hidden = remote || p.bundled;
+  return el(
+    'div',
+    { className: 'group plugin' + (p.on ? '' : ' off') },
+    pluginIcon(p.icon),
+    el(
+      'div',
+      { className: 'pabout' },
+      el('b', { textContent: p.name }),
+      ...(p.description ? [el('span', { textContent: p.description })] : []),
+      line,
+      ...(p.bundled
+        ? []
+        : [
+            el('span', {
+              className: 'thirdparty',
+              textContent: 'Third-party, not made by Awoovie. Use at your own risk.',
+            }),
+          ]),
+      ...(p.error ? [el('span', { className: 'bad', textContent: p.error })] : []),
+    ),
+    el('div', { className: 'pactions' }, update, more, remove, toggle),
+    details,
+  );
+}
+const TRUST =
+  'This plugin is not made or checked by Awoovie, you use it at your own risk. ' +
+  'It can do everything Awoovie can on this PC, and sees what your visitors do. ' +
+  'Only use plugins from people you trust.';
+async function togglePlugin(p, on) {
+  if (on && !p.bundled && !(await sure(`Turn On ${p.name}?`, TRUST, 'Turn On', false))) return;
+  await api('plugin_toggle', { id: p.id, on });
+  await pluginsChanged(p.script);
+}
+// what its app.js adds only comes and goes when the page is opened again
+async function pluginsChanged(script) {
+  await loadPlugins();
+  if (away || hosted || !script) return;
+  sessionStorage.setItem('open-tab', 'plugins');
+  location.reload();
+}
+function fillDetails(box, p) {
+  const form = el('form', { className: 'pform' });
+  for (const f of p.settings) {
+    const id = `plugin-${p.id}-${f.key}`;
+    const input = f.choices
+      ? el(
+          'select',
+          { id, name: f.key },
+          ...Object.entries(f.choices).map(([value, textContent]) => el('option', { value, textContent })),
+        )
+      : el('input', { id, name: f.key, type: { check: 'checkbox', folder: 'text' }[f.type] || f.type });
+    if (f.type === 'check') input.checked = f.value;
+    else input.value = f.value;
+    if (f.type === 'password') {
+      input.autocomplete = 'new-password';
+      if (f.filled) input.placeholder = 'Empty = Keep';
+    }
+    form.append(
+      el(
+        'div',
+        { className: 'field' },
+        el('label', { htmlFor: id, textContent: f.label }),
+        f.type === 'folder' ? browse(input) : input,
+      ),
+    );
+  }
+  if (p.settings.length)
+    form.append(el('div', { className: 'bar' }, el('button', { className: 'primary', textContent: 'Save' })));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const settings = {};
+    for (const i of form.querySelectorAll('input, select'))
+      settings[i.name] = i.type === 'checkbox' ? i.checked : i.value;
+    await api('plugin_save', { id: p.id, settings });
+    say('Saved');
+    loadPlugins();
+  };
+  const own = el('div');
+  box.replaceChildren(...(p.settings.length ? [form] : []), own);
+  try {
+    panels.get(p.id)?.(own);
+  } catch (error) {
+    own.append(el('p', { className: 'bad', textContent: String(error) }));
+  }
+}
+
+for (const id of ['paddbar', 'pmaker']) $(id).hidden = remote;
+async function addAddon(name, data) {
+  const buttons = $('padd').querySelectorAll('button');
+  for (const b of buttons) b.disabled = true;
+  try {
+    await api(name, data);
+    $('plink').value = '';
+    say('Added. Turn it on in the list when you want to use it.');
+    await loadPlugins();
+  } finally {
+    for (const b of buttons) b.disabled = false;
+  }
+}
+$('padd').onsubmit = (e) => {
+  e.preventDefault();
+  return addAddon('plugin_add', { link: $('plink').value.trim() });
+};
+$('pzip').onclick = () => $('pfile').click();
+$('pfile').onchange = async () => {
+  const [file] = $('pfile').files;
+  if (!file) return;
+  const zip = await new Promise((done, failed) => {
+    const reader = new FileReader();
+    reader.onload = () => done(reader.result.slice(reader.result.indexOf(',') + 1));
+    reader.onerror = () => failed(reader.error);
+    reader.readAsDataURL(file);
+  });
+  // the same file can be chosen again
+  $('pfile').value = '';
+  await addAddon('plugin_zip', { zip });
+};
+const checkButton = working(
+  'Check for Updates',
+  'Checking…',
+  async () => {
+    await api('plugin_check');
+    await loadPlugins();
+    if (!addons.some((p) => p.new)) say('No plugin updates');
+  },
+  'needs-host',
+);
+checkButton.hidden = remote;
+$('pcheck').replaceWith(checkButton);
+$('popen').onclick = () => api('plugin_folder');
+$('preload').onclick = async () => {
+  await api('plugin_reload');
+  sessionStorage.setItem('open-tab', 'plugins');
+  location.reload();
+};
+if (sessionStorage.getItem('open-tab') === 'plugins') {
+  sessionStorage.removeItem('open-tab');
+  $('tabs').querySelector('[data-tab=plugins]').click();
+}

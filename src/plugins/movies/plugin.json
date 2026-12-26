@@ -1,0 +1,12 @@
+{
+  "id": "movies",
+  "name": "Movies",
+  "version": "1.1.0",
+  "author": "Awoovie",
+  "description": "Your own movies on the website and in TV apps.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/movies",
+  "tab": {
+    "place": "main",
+    "order": 10
+  }
+}

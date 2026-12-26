@@ -27,6 +27,11 @@ links play in VRChat. Movie night, with an awoo.
 
 <img src="docs/phone.png" alt="The website on a phone" width="260">
 
+**Plugins**
+- Every part is a plugin that you can turn off: Movies, Series, Anime, Music, Books, Jellyfin, External,
+  VRChat Playback, IPTV, Watch Together, Online Converter, Requests and Invites
+- Add plugins that other people made, from a GitHub repository or a zip file
+
 ## Install
 
 You need Windows 10 or 11, and [Python 3.9 or newer](https://www.python.org/downloads/) for building it.
@@ -44,6 +49,17 @@ Windows may show a blue warning because the app is not signed: **More info > Run
 
 The [guide](docs/guide.md) explains every part, including your own web hosting and which Jellyfin
 permissions to pick.
+
+## Plugins
+
+The Plugins tab in the app has a switch and the settings for each one. To add another, paste the link of its
+GitHub repository or a zip file under Add a Plugin, or choose a zip file on your PC.
+
+**Third-party plugins are not made or checked by Awoovie. You use them at your own risk.** A plugin can do
+everything Awoovie can on your PC, so only use ones from people you trust.
+
+Want to make one? [Making a Plugin](docs/plugins.md) explains it, with an [example](docs/example-plugin)
+to start from.
 
 ## Keep private
 
@@ -70,13 +86,19 @@ filled in under Settings. The tray icon and starting with the system are for Win
 | Where | What |
 | --- | --- |
 | `src/app.py` | Starts everything, the window of the app |
-| `src/login.py`, `src/web.py` | What the website asks for |
-| `src/library.py`, `src/converter.py`, `src/streams.py` | Finding, converting and streaming files |
-| `src/jellyfin.py`, `src/hosting.py` | Shared Jellyfins, the website on your own hosting |
-| `src/pages` | The pages, with the PHP in `hosting` |
+| `src/build.py` | Makes `Awoovie.exe` |
+| `src/core` | Settings, updates, the tray icon, and what loads and installs plugins |
+| `src/video` | Finding, converting and streaming files, posters and intros |
+| `src/website` | Sign-in, what the website asks for, the web server, your own hosting |
+| `src/plugins` | The plugins that come with the app, a folder for each |
+| `src/pages/app` | The window of the app and the Admin page |
+| `src/pages/website`, `src/pages/login` | The website and its sign-in page |
+| `src/pages/shared`, `src/pages/public` | Used by both, and files that are sent as they are |
+| `src/pages/hosting` | The PHP for your own web hosting |
 
-The version number is `VERSION` in `src/settings.py`. Change it before building a new release. The updater
-in the app needs a release with the tag `v` and that number, and the file `Awoovie.exe`.
+The version number is `VERSION` in `src/version.py`. Change it before building a new release. The updater
+in the app needs a release with the tag `v` and that number, and the file `Awoovie.exe`. For a version like
+`1.2.0-beta.1`, tick "Set as a pre-release" on GitHub, so only people who turned those on get it.
 
 PyInstaller, which makes the exe, is the only package it needs. Its version is in `requirements.txt`, and
 Dependabot opens a pull request when there is a newer one.
@@ -89,7 +111,7 @@ Python is formatted with `black -l 110`, the pages with
 [Caddy](https://caddyserver.com), [FFmpeg](https://ffmpeg.org) and
 [cloudflared](https://github.com/cloudflare/cloudflared) are downloaded during setup and have their
 own licenses. [PDF.js](https://mozilla.github.io/pdf.js/) by Mozilla is included under the Apache
-License 2.0, see [pdf-license.txt](src/pages/pdf-license.txt).
+License 2.0, see [pdf-license.txt](src/pages/public/pdf-license.txt).
 
 Posters come from TMDB, TVmaze, Wikipedia and iTunes. This product uses the TMDB API but is not
 endorsed or certified by TMDB. Awoovie is not connected to VRChat, Jellyfin or Cloudflare.

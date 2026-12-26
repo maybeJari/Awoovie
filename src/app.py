@@ -10,12 +10,13 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import hosting
-import login
-from actions import action, api, autostart, close_everything, set_autostart
-from library import background, details, report_gpu, tidy, watch_downloads
-from services import front, services, watchdog
-from settings import (
+from website import hosting
+from website import login
+from core.actions import action, api, autostart, close_everything, set_autostart
+from video.library import background, details, report_gpu, tidy, watch_downloads
+from core.pluginhost import host
+from website.services import front, services, watchdog
+from core.settings import (
     APP_DIR,
     CONTROL_PORT,
     LOGIN_PORT,
@@ -30,21 +31,12 @@ from settings import (
     import_old_password,
     log,
 )
-from templates import control_page, publish
-from tray import MF_CHECKED, MF_GRAYED, Tray
-from updates import clean_environment, remove_old, swap, updates
-from web import (
-    WebActions,
-    accounts,
-    books,
-    jellyfins,
-    links,
-    look_for_intros,
-    sessions,
-    songs,
-)
+from core.templates import control_page, publish
+from core.tray import MF_CHECKED, MF_GRAYED, Tray
+from core.updates import clean_environment, remove_old, swap, updates
+from website.web import WebActions, accounts, links, look_for_intros, sessions
 
-# the titles pages/app.js gives the window
+# the titles pages/app/app.js gives the window
 OPEN, CLOSING = "Awoovie App", "Awoovie is closing"
 
 
@@ -184,7 +176,7 @@ def restart(exe, fresh):
 
 def tell_updates(names):
     log("Updates are available: " + ", ".join(names))
-    tray.tell("Updates are available", ", ".join(names) + ". Install them in Settings.")
+    tray.tell("Updates are available", ", ".join(names) + ". Open the app to install them.")
 
 
 @action
@@ -260,6 +252,7 @@ if __name__ == "__main__":
         if show:
             open_window()
         sys.exit()
+    host.load()
     try:
         login_server = Server(
             ("127.0.0.1", LOGIN_PORT),
@@ -272,13 +265,14 @@ if __name__ == "__main__":
     import_old_password()
     if autostart():
         set_autostart(True)  # the exe may have moved
-    tray = Tray("Awoovie", RESOURCES / "icon.ico", open_window, tray_menu, log)
+    tray = Tray("Awoovie", RESOURCES / "shared" / "icon.ico", open_window, tray_menu, log)
     tray.start()
     updates.restart, updates.found = restart, tell_updates
     remove_old(PROGRAMS)
     threading.Timer(20, remove_old, (APP_DIR,)).start()  # the old one may still be closing
     if updated:
         log(f"Awoovie was updated to {VERSION}", "done")
+    host.start()
     publish()
     tidy()
     threading.Thread(target=hosting.keep_current, daemon=True).start()
@@ -292,9 +286,6 @@ if __name__ == "__main__":
     threading.Thread(target=updates.watch, daemon=True).start()
     if os.name == "nt":
         threading.Thread(target=watch_window, daemon=True).start()
-    jellyfins.start()
-    songs.start()
-    books.start()
     if (config["start_servers"] or "--start-server" in sys.argv) and config["setup_done"]:
         try:
             services.start()

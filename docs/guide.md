@@ -10,6 +10,7 @@ How each part works, and the settings worth knowing. To install it, see the [REA
 | `data` | Settings, posters, accounts and keys. Never share it. |
 | `Media` | Converted videos |
 | `server` | Caddy, cloudflared and the tunnel config. Never share it. |
+| `plugins` | Plugins you added, and updated ones |
 | `src` | The code |
 
 ## The app
@@ -27,6 +28,29 @@ themoviedb.org (account settings > API) and paste it into Settings.
 
 The version you are running is at the bottom of Settings. Include it when you report a bug.
 
+## Plugins
+
+The Plugins tab has a switch for each part of the website. When you turn one off, its tab, buttons and links
+stop working for everyone, and its settings stay for the next time. Settings next to the switch has what you
+can change about it. On the Admin page you can do this too, except for folders and plugins you added.
+
+- Without VRChat Playback, links for VRChat stop. Without IPTV, the lists for TV apps stop. Links to converted
+  videos work while one of the two is on. Links your own web hosting made to a Jellyfin can go on for up to 7 days.
+- Without Online Converter there is no Convert button on the website. The same plugin has a setting to stop
+  converting originals while they play. Convert Files in the app always works.
+- Without Invites nobody can make an account with a code. Accounts that are there stay.
+
+To add a plugin, paste the link of its GitHub repository or a link to a zip file under Add a Plugin, or press
+Choose Zip File. It stays off until you turn it on. Check for Updates looks for newer versions on GitHub. For a
+plugin from a zip without a GitHub link, turn it off and add the newer zip. Its settings stay.
+Two plugins from different people can have the same name, look at who made them on the card.
+
+**Third-party plugins are not made or checked by Awoovie. You use them at your own risk.** A plugin can do
+everything Awoovie can on this PC, and it sees what your visitors do. Only use plugins from people you trust,
+and restart Awoovie after you remove one that you don't trust anymore.
+
+To make your own, see [Making a Plugin](plugins.md).
+
 ## Updates
 
 The app looks for updates once a day, and a number next to Settings says how many there are. Nothing
@@ -42,7 +66,10 @@ from the admin page on the website.
 - If you chose your own copy of a program in Settings, it is left alone. The new one goes into the
   `server` folder and is used from then on.
 
-Turn off "Look for Updates Every Day" in Settings to only check when you open Settings.
+Turn off "Look for Updates Every Day" under Updates in Settings to only check when you open Settings.
+
+Turn on "Get Pre-Release Versions of Awoovie" there to try new versions early. They can have more bugs.
+When you turn it off, you keep the version you have until a newer finished one is out.
 
 ## Links and privacy
 
@@ -50,7 +77,7 @@ Turn off "Look for Updates Every Day" in Settings to only check when you open Se
   Each one has its own key, so nobody can guess it from the name of a film. Anyone you give
   the link to can open that one video. Renaming a file ends its link.
 - Links copied before this version had no key. If you need them, turn on "Old VRChat Links
-  Without a Key Still Work" in Settings.
+  Without a Key Still Work" in the settings of VRChat Playback on the Plugins tab.
 - Links to originals and Jellyfin videos run out after 7 days, and stop when the account
   that made them changes its password.
 - Links don't show which account made them.
@@ -138,11 +165,11 @@ On a Jellyfin it goes by the Anime genre or tag, or a library with anime in its 
 
 Free films from Blender Studio, the Internet Archive, Wikimedia Commons, the
 Wellcome Collection and NASA. They stream from those sites, not from this PC.
-Turn it off with "Show External Tab" in Settings.
+Turn it off with External on the Plugins tab.
 
 ## Music
 
-Choose a Music folder in Settings to get a Music tab with albums, artists and songs,
+Choose a folder in the settings of Music on the Plugins tab to get a Music tab with albums, artists and songs,
 and a player that keeps playing while you look around. It plays MP3, M4A, AAC, FLAC,
 OGG, Opus and WAV without converting. Titles come from the tags in the files, covers
 from the tags or a cover.jpg in the folder. Without tags the folders are used, like
@@ -153,7 +180,7 @@ Spotify downloads can't be used, they are locked to the Spotify app.
 
 ## Books
 
-Choose a Books folder in Settings to get a Books tab. Books open on the web page, with
+Choose a folder in the settings of Books on the Plugins tab to get a Books tab. Books open on the web page, with
 your place, text size and colors remembered on that device: EPUB, MOBI, AZW3, FB2,
 PDF, TXT, and comics as CBZ or CBR. DJVU files and books locked to a store can only be
 downloaded. CBR needs Windows 10 (2018) or newer. Titles, authors and covers come from
@@ -192,7 +219,7 @@ the Requests tab. It is marked as here by itself when the title is in your libra
 The app listens to the first 10 minutes of each episode while nothing else is running,
 and looks for the part that episodes of a season have in common. It needs at least two
 episodes. Intros marked as chapters in the file, or in a Jellyfin, are used as they
-are. Turn it off with Find Intros of Series in Settings.
+are. Turn it off in the settings of Series on the Plugins tab.
 
 ## Admin page
 
@@ -220,9 +247,9 @@ until they refresh it. Jellyfins that need the host are only in this PC's list.
 Everyone with an account can add their own Jellyfin on the Jellyfin tab of the web
 page (My Jellyfin). They choose who can watch it: only them, everyone here, or
 people they name. Their address must work from outside their home. The videos go
-through this PC, so they use its internet connection. Turn the tab off with "Let
-Accounts Add and Share Their Jellyfin" in Settings. The Jellyfin tab in the app
-shows which ones are connected and online.
+through this PC, so they use its internet connection. Turn it off with
+Jellyfin on the Plugins tab. Its settings there show which ones are connected and
+online.
 
 ## Which Jellyfin account to add
 
@@ -263,7 +290,8 @@ newer on the hosting.
 4. In Settings > Website Hosting choose This PC and My Own Web Hosting, fill in both
    addresses and the FTP details, and save. The pages are uploaded now and after every
    change. Without FTP, use Save as Zip and upload the zip in cPanel. Do that again
-   after every update and account change, and keep the zip private.
+   after every update and account change, and keep the zip private. Did you upload the zip of
+   version 1.1.0 or older before? Then delete the old files first, except the folder `private`.
 
 When this PC or the server is off, the website says "Host Server is Offline" where
 your own files are needed. The External and Jellyfin tabs keep working.
@@ -277,13 +305,15 @@ With Only My Own Web Hosting, this PC's address sends visitors to the hosted one
 
 While someone watches an episode, the next two are converted. Converted files
 nobody has opened for 3 days are deleted, but only if the original still exists.
-Both numbers are in Settings, 0 turns them off.
+The first number is in the settings of Series on the Plugins tab, the second in Settings.
+0 turns them off.
 
 ## Playing the original
 
 "Play Original" on the web page streams the unconverted file (sign-in needed).
 If the browser cannot play the format, this PC converts it while it plays. That
-needs a fairly fast PC. Settings has the limit for how many at the same time.
+needs a fairly fast PC. The settings of Online Converter on the Plugins tab have the
+limit for how many at the same time.
 "Copy VRChat Link" on a file that is not converted gives the same thing as a link
 for VRChat (AVPro players only) and TV apps, so nobody has to convert it first. It
 works for 7 days without signing in. On a converted file the link plays everywhere.

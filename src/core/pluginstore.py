@@ -1,0 +1,244 @@
+import base64
+import http.client
+import io
+import json
+import os
+import shutil
+import threading
+import urllib.error
+import urllib.parse
+import zipfile
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+
+from core.firstrun import open_url
+from core.pluginhost import (
+    ADDED,
+    MANIFEST,
+    check_manifest,
+    full_id,
+    github,
+    host,
+    numbers,
+    read_manifest,
+)
+from core.settings import VERSION, log
+
+# far more than a plugin needs, but the zip of its repository can have other things in it
+MOST_BYTES, MOST_FILES = 200_000_000, 3000
+
+
+def published(link):
+    # the manifest that is on github now
+    owner, repo, branch, folder = github(link)
+    path = urllib.parse.quote(f"{folder}/{MANIFEST}".lstrip("/"))
+    try:
+        with open_url(f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}") as response:
+            return check_manifest(json.loads(response.read(200_000)))
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise LookupError(f"There is no {MANIFEST} at this GitHub link") from None
+        raise RuntimeError(f"GitHub answers with error {error.code}") from None
+    except (UnicodeError, json.JSONDecodeError):
+        raise ValueError(f"{MANIFEST} on GitHub could not be read") from None
+    except OSError:
+        raise RuntimeError("GitHub is not answering") from None
+
+
+def download(address):
+    try:
+        with open_url(address) as response:
+            data = response.read(MOST_BYTES + 1)
+    except (OSError, ValueError, http.client.HTTPException):
+        raise RuntimeError("The plugin could not be downloaded") from None
+    if len(data) > MOST_BYTES:
+        raise RuntimeError("This download is too big for a plugin")
+    return data
+
+
+def fetch(link, target):
+    # unpacks only the folder of the plugin, returns its manifest
+    owner, repo, branch, folder = github(link)
+    unpack(download(f"https://codeload.github.com/{owner}/{repo}/zip/{branch}"), folder, target)
+    # a copy of someone's plugin often still has their link, but updates have to come from where this one did
+    read_manifest(target)
+    file = target / MANIFEST
+    about = {**json.loads(file.read_text("utf-8-sig")), "github": link}
+    file.write_text(json.dumps(about, indent=2, ensure_ascii=False), "utf-8")
+    return read_manifest(target)
+
+
+def place_in(names):
+    # the folder of the plugin in a zip that someone made, it can be in other folders
+    found = [n[: -len(MANIFEST)] for n in names if n.rpartition("/")[2] == MANIFEST]
+    if not found:
+        raise LookupError(f"There is no {MANIFEST} in this zip")
+    least = min(n.count("/") for n in found)
+    found = [n for n in found if n.count("/") == least]
+    if len(found) > 1:
+        raise ValueError("There is more than one plugin in this zip, add them one by one")
+    return found[0]
+
+
+def unpack(data, folder, target):
+    # folder is None for a zip that is not from a repository
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("This is not a zip file") from None
+    with archive as z:
+        if folder is None:
+            start = place_in(z.namelist())
+        else:
+            # github puts everything in one folder with the name of the repository
+            top = z.namelist()[0].partition("/")[0]
+            start = "/".join(p for p in (top, folder) if p) + "/"
+        files = [f for f in z.infolist() if f.filename.startswith(start) and not f.is_dir()]
+        if start + MANIFEST not in {f.filename for f in files}:
+            raise LookupError(f"There is no {MANIFEST} at this GitHub link")
+        if len(files) > MOST_FILES or sum(f.file_size for f in files) > MOST_BYTES:
+            raise RuntimeError("This plugin has too many or too big files")
+        for file in files:
+            parts = file.filename[len(start) :].split("/")
+            if any(p in ("", ".", "..") or set(p) & set('\\:*?"<>|') for p in parts):
+                raise RuntimeError("This plugin has a file with a name that is not allowed")
+            path = target.joinpath(*parts)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                with z.open(file) as source, open(path, "wb") as copy:
+                    shutil.copyfileobj(source, copy)
+            except (RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error):
+                raise ValueError("This zip is damaged or has a password") from None
+
+
+def is_link(folder):
+    # someone who makes a plugin may have linked their own folder here, that one is not ours to delete
+    return os.path.normcase(folder.resolve()) != os.path.normcase(folder.parent.resolve() / folder.name)
+
+
+class Store:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.new, self.errors = {}, {}
+
+    def waiting(self):
+        return [host.entries[i].about["name"] for i in list(self.new) if i in host.entries]
+
+    def check(self):
+        asked = [e for e in list(host.entries.values()) if e.about["github"]]
+
+        def look(entry):
+            try:
+                about = published(entry.about["github"])
+                if about["id"] != entry.own_id:
+                    return "", "Another plugin is at its GitHub link now"
+                newer = numbers(about["version"]) > numbers(entry.about["version"])
+                if newer and numbers(about["app"]) > numbers(VERSION):
+                    return "", f"{about['version']} needs Awoovie {about['app']}"
+                return about["version"] if newer else "", ""
+            except Exception as error:
+                log(f"Could not check {entry.about['name']} for updates", "warning", error, simple=False)
+                return "", "Not found on GitHub" if isinstance(error, LookupError) else str(error)
+
+        with ThreadPoolExecutor(4) as pool:
+            answers = dict(zip([e.id for e in asked], pool.map(look, asked)))
+        self.new = {i: version for i, (version, _) in answers.items() if version}
+        self.errors = {i: error for i, (_, error) in answers.items() if error}
+
+    def add(self, link):
+        # from a repository, or from a link to a zip
+        if github(link):
+            return self._new(lambda fresh: fetch(link, fresh), link)
+        if not link.lower().startswith("https://"):
+            raise ValueError("Paste a link to a GitHub repository or to a zip file")
+        return self._new(lambda fresh: self._from_zip(download(link), fresh), link)
+
+    def add_zip(self, data):
+        try:
+            data = base64.b64decode(data, validate=True)
+        except ValueError:
+            raise ValueError("This is not a zip file") from None
+        if len(data) > MOST_BYTES:
+            raise ValueError("This file is too big for a plugin")
+        return self._new(lambda fresh: self._from_zip(data, fresh), "zip file")
+
+    @staticmethod
+    def _from_zip(data, fresh):
+        unpack(data, None, fresh)
+        return read_manifest(fresh)
+
+    def _new(self, get, source):
+        with self.lock:
+            about, name = self._put(get, None)
+        log(f"Added the plugin {about['name']}", "done", source)
+        return name
+
+    def update(self, name):
+        with self.lock:
+            entry = host.entry(name)
+            if not entry.about["github"]:
+                raise ValueError("This plugin has no GitHub link to update from")
+            self._put(lambda fresh: fetch(entry.about["github"], fresh), entry)
+            self.new.pop(name, None)
+            version = host.entries[name].about["version"]
+        log(f"Updated the plugin {entry.about['name']} to {version}", "done")
+
+    def _put(self, get, old):
+        # get fills a folder and gives back the manifest, old is the one that gets updated
+        ADDED.mkdir(exist_ok=True)
+        fresh, kept = ADDED / ".new", ADDED / ".old"
+        for folder in (fresh, kept):
+            shutil.rmtree(folder, ignore_errors=True)
+        try:
+            about = get(fresh)
+            name = full_id(about)
+            if old and about["id"] != old.own_id:
+                raise ValueError("Another plugin is at this GitHub link")
+            if numbers(about["app"]) > numbers(VERSION):
+                raise ValueError(f"This plugin needs Awoovie {about['app']} or newer")
+            if not old:
+                if any(e.bundled and full_id(e.about) == name for e in host.entries.values()):
+                    raise ValueError("This plugin comes with Awoovie already")
+                # a newer zip of one that is here replaces it and keeps its settings
+                old = host.entries.get(name)
+                if old and old.on:
+                    if numbers(about["version"]) > numbers(old.about["version"]):
+                        raise ValueError(f"{old.about['name']} is on. Turn it off first to replace it.")
+            if old and numbers(about["version"]) <= numbers(old.about["version"]):
+                raise ValueError(f"{old.about['name']} is here already, and this is not a newer version")
+            target = old.folder if old and old.folder.parent == ADDED else ADDED / name
+            if target.exists() and is_link(target):
+                raise ValueError("The folder of this plugin is a link. Update it yourself.")
+            if target.exists() and not old:
+                raise ValueError(f"There is already a folder {name} in the plugins folder")
+            if target.exists():
+                target.replace(kept)
+            try:
+                fresh.replace(target)
+                host.replace(about, target, bool(old and old.bundled))
+            except Exception:
+                shutil.rmtree(target, ignore_errors=True)
+                if kept.exists():
+                    kept.replace(target)
+                if old:
+                    host.put_back(old)
+                raise
+            return about, name
+        finally:
+            for folder in (fresh, kept):
+                shutil.rmtree(folder, ignore_errors=True)
+
+    def remove(self, name):
+        with self.lock:
+            entry = host.entry(name)
+            if entry.bundled:
+                raise ValueError("This plugin comes with Awoovie, turn it off instead")
+            if entry.folder.parent != ADDED or is_link(entry.folder):
+                raise ValueError("The folder of this plugin is a link. Remove it yourself.")
+            host.forget(name)
+            self.new.pop(name, None)
+            shutil.rmtree(entry.folder)
+        log(f"Removed the plugin {entry.about['name']}", "warning")
+
+
+store = Store()

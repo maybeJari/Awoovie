@@ -1,0 +1,42 @@
+// links for video players in VRChat, which can't sign in
+const NO_CONVERTING = 'Link copied. Paste it into an AVPro player in VRChat, no need to convert first.';
+// the original works there too, the server or the jellyfin converts it while it plays
+const works = (f) => f.converted || (!f.download && (f.server || (f.source && status.transcode)));
+async function link(f) {
+  if (f.converted) return fileUrl(f);
+  if (f.server) return sharedLink(f, pluginId);
+  const r = await ask('web/link/stream?' + new URLSearchParams({ id: f.source.id, for: pluginId }));
+  if (r.status === 401) signIn();
+  if (!r.ok) throw new Error('Could not copy the link');
+  return new URL((await r.json()).url, home).href;
+}
+function button(f) {
+  const label = 'Copy VRChat Link',
+    title = f.converted ? '' : 'Plays in VRChat (AVPro players) and TV apps without converting first.',
+    b = el('button', { textContent: label, title });
+  b.onclick = async () => {
+    try {
+      await copy(await link(f));
+      b.textContent = 'Copied!';
+      if (!f.converted) toast(NO_CONVERTING);
+    } catch (e) {
+      b.textContent = 'Failed';
+      toast(e.message);
+    }
+    setTimeout(() => (b.textContent = label), 1500);
+  };
+  return b;
+}
+async function copyLink(f) {
+  await copy(await link(f));
+  toast('VRChat link copied');
+}
+
+addPlugin(pluginId, {
+  buttons: (f) => (works(f) ? [button(f)] : []),
+  notes: (f) => (f.converted || f.server || !works(f) ? [] : ['Plays in VRChat Without Converting First.']),
+  titleMenu: (t, f, which) => [
+    ['Copy VRChat Link' + (which && ` for${which}`), () => copyLink(f), !!works(f)],
+  ],
+  playerMenu: () => [['Copy VRChat Link', () => copyLink(now.file), !!now && !now.title.external]],
+});

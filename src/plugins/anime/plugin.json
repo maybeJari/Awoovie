@@ -1,0 +1,20 @@
+{
+  "id": "anime",
+  "name": "Anime",
+  "version": "1.1.0",
+  "author": "Awoovie",
+  "description": "Keeps anime out of Movies and Series, in a tab of its own.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/anime",
+  "tab": {
+    "place": "main",
+    "order": 30
+  },
+  "settings": [
+    {
+      "key": "look_up",
+      "type": "check",
+      "label": "Look Up Online What Is Anime",
+      "default": true
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "guestbook",
+  "name": "Guestbook",
+  "version": "1.0.0",
+  "author": "Your Name",
+  "description": "A tab where everyone can leave a message.",
+  "github": "https://github.com/name/guestbook",
+  "tab": {
+    "place": "more",
+    "order": 100
+  },
+  "settings": [
+    {
+      "key": "most",
+      "type": "number",
+      "label": "How Many Messages to Keep",
+      "default": 50
+    }
+  ]
+}

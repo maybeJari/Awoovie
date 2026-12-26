@@ -1,0 +1,19 @@
+{
+  "id": "books",
+  "name": "Books",
+  "version": "1.1.0",
+  "author": "Awoovie",
+  "description": "A Books tab with a reader for books and comics.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/books",
+  "tab": {
+    "place": "more",
+    "order": 50
+  },
+  "settings": [
+    {
+      "key": "folder",
+      "type": "folder",
+      "label": "Books Folder (Empty = No Books Tab)"
+    }
+  ]
+}

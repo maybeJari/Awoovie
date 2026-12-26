@@ -1,0 +1,26 @@
+{
+  "id": "series",
+  "name": "Series",
+  "version": "1.1.0",
+  "author": "Awoovie",
+  "description": "Your own series on the website and in TV apps, with a Skip Intro button.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/series",
+  "tab": {
+    "place": "main",
+    "order": 20
+  },
+  "settings": [
+    {
+      "key": "convert_ahead",
+      "type": "number",
+      "label": "Convert Next Episodes While Watching (0 = Off)",
+      "default": 2
+    },
+    {
+      "key": "find_intros",
+      "type": "check",
+      "label": "Find Intros for the Skip Intro Button",
+      "default": true
+    }
+  ]
+}

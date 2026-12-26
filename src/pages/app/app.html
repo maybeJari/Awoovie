@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Awoovie App</title>
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#15121e" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    {{icon}}
+    <link rel="stylesheet" href="app/app.css" />
+    {{plugin_styles}}
+  </head>
+  <body data-token="{{token}}" data-remote="{{remote}}" data-name="{{name}}" data-home="{{home}}">
+    <div id="wizard" hidden>
+      <h2>Set Up Awoovie</h2>
+      <p class="dim">This takes a few minutes. You can change everything later in Settings.</p>
+      <form id="wizardform">
+        <div class="group">
+          <h3>Your Movies and Series</h3>
+          <p class="dim">The folder with your original files. They are never changed.</p>
+          <div id="w-source"></div>
+          <h3>Converted Videos</h3>
+          <p class="dim">Needs free space, often as much as the originals.</p>
+          <div id="w-media"></div>
+        </div>
+        <div class="group">
+          <h3>Your Account</h3>
+          <p class="dim">You use this to sign in to your website.</p>
+          <div class="field">
+            <label for="w-user">Username</label><input id="w-user" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label for="w-pass">Password</label
+            ><input
+              id="w-pass"
+              type="password"
+              minlength="8"
+              autocomplete="new-password"
+              placeholder="At least 8 characters"
+              required
+            />
+          </div>
+        </div>
+        <div class="group">
+          <h3>Who Can Open the Website</h3>
+          <label class="choice"
+            ><input type="radio" name="tunnel_mode" value="off" checked /><span
+              >Only This PC<small>Nothing is shared online.</small></span
+            ></label
+          >
+          <label class="choice"
+            ><input type="radio" name="tunnel_mode" value="quick" /><span
+              >Friends with an Account, over the Internet<small
+                >Free and needs no Cloudflare account. The address changes every time the server
+                starts.</small
+              ></span
+            ></label
+          >
+        </div>
+        <button class="primary">Set Up</button>
+        <p class="dim">
+          This downloads Caddy, FFmpeg and, if you share it, Cloudflare Tunnel from their official GitHub
+          pages.
+        </p>
+      </form>
+      <div id="wizardbusy" class="group" hidden>
+        <h3 id="w-stage">Starting</h3>
+        <div class="job">
+          <div class="track" style="margin: 0"><i id="w-bar"></i></div>
+        </div>
+      </div>
+      <div id="wizarddone" class="group" hidden>
+        <h3>Your Server Is Running</h3>
+        <pre id="w-address" style="height: auto; background: var(--bg)"></pre>
+        <p class="dim" id="w-note"></p>
+        <div class="bar">
+          <button class="primary" id="w-open">Open Website</button><button id="w-app">Go to the App</button>
+        </div>
+      </div>
+      <p class="bad" id="w-error"></p>
+    </div>
+    <aside>
+      <h1>{{logo}}<span id="appname">Awoovie</span></h1>
+      <nav id="tabs">
+        <i id="glide"></i>
+        <button data-tab="files" class="on">
+          <svg class="i" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3" /></svg>Convert Files
+        </button>
+        <button data-tab="converted">
+          <svg class="i" viewBox="0 0 24 24">
+            <rect x="3" y="5" width="18" height="14" rx="3" />
+            <path d="M10 9.500v5l4.500-2.500z" /></svg
+          >Converted Files
+        </button>
+        <button data-tab="posters">
+          <svg class="i" viewBox="0 0 24 24">
+            <rect x="5" y="3" width="14" height="18" rx="2.500" />
+            <path d="M5 16l4-4 3 3 2.500-2.500L19 17" /></svg
+          >Posters
+        </button>
+        <button data-tab="accounts">
+          <svg class="i" viewBox="0 0 24 24">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4.500 20c1-4 4-5.500 7.500-5.500s6.500 1.500 7.500 5.500" /></svg
+          >Accounts <span id="asking" class="count" hidden></span>
+        </button>
+        <button data-tab="plugins">
+          <svg class="i" viewBox="0 0 24 24">
+            <path
+              d="M9 5a2 2 0 0 1 4 0v2h4a1 1 0 0 1 1 1v4h-1.500a2 2 0 0 0 0 4H18v3a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h3z"
+            /></svg
+          >Plugins <span id="plugincount" class="count" hidden></span>
+        </button>
+        <button data-tab="settings">
+          <svg class="i" viewBox="0 0 24 24">
+            <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+            <circle cx="15" cy="7" r="2.200" />
+            <circle cx="9" cy="17" r="2.200" /></svg
+          >Settings <span id="updatecount" class="count" hidden></span>
+        </button>
+        <button data-tab="logs">
+          <svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h8" /></svg>Logs
+        </button>
+      </nav>
+      <div class="server">
+        <b>Local Web Server</b>
+        <span class="pill" id="s-caddy">Web Server</span>
+        <span class="pill" id="s-tunnel">Tunnel</span>
+        <small id="why"></small>
+        <div class="two">
+          <button id="start" class="primary">Start</button><button id="stop">Stop</button>
+        </div>
+        <div id="onlineserver" hidden>
+          <b>Online Web Server</b>
+          <span class="pill" id="s-online"></span>
+          <small id="onlinewhy"></small>
+        </div>
+      </div>
+      <div class="links">
+        <button id="site">Open Web Page</button><button id="hide" hidden>Hide to Tray</button
+        ><button id="quit">Quit App</button>
+      </div>
+    </aside>
+    <main>
+      <p id="away" role="status" hidden></p>
+      <section id="files">
+        <h2>Convert Files</h2>
+        <div id="queue"></div>
+        <div class="bar">
+          <input id="filter" type="search" placeholder="Filter Files…" />
+          <label><input type="checkbox" id="onlynew" /> Only Unconverted</label>
+          <label class="select-all"><input type="checkbox" data-for="all" /> Select All</label>
+          <button id="rescan">Rescan</button>
+          <span class="push"></span>
+          <label class="dim"
+            >Burn Subtitles into Picture
+            <select id="burn">
+              <option value="">No (Separate .srt)</option>
+              <option value="en">English</option>
+              <option value="fi">Finnish</option>
+              <option value="sv">Swedish</option>
+            </select></label
+          >
+          <button id="convert" class="primary">Convert Selected</button>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th><input type="checkbox" id="all" /></th>
+                <th>Original File</th>
+                <th>Size</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p class="dim">Converting an already converted file only refreshes its subtitle files.</p>
+      </section>
+      <section id="converted" hidden>
+        <h2>Converted Files</h2>
+        <div class="bar">
+          <input id="cfilter" type="search" placeholder="Filter Files…" />
+          <label class="select-all"><input type="checkbox" data-for="call" /> Select All</label>
+          <span class="dim" id="csum"></span>
+          <span class="push"></span>
+          <button class="needs-host" id="addsubs">Add Missing Subtitles</button>
+          <button class="needs-host" id="rename">Fix File Names</button>
+          <button id="delete" class="danger">Delete Selected</button>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th><input type="checkbox" id="call" aria-label="Select All" /></th>
+                <th>Converted File</th>
+                <th>Size</th>
+                <th>Subtitles</th>
+                <th>Original</th>
+              </tr>
+            </thead>
+            <tbody id="crows"></tbody>
+          </table>
+        </div>
+        <p class="dim">
+          Videos are in the Movies and Series folders, subtitles in Captions. Fix File Names renames files to
+          what is really in them, like The_Matrix_1999_1080p_H264_AAC.mp4. Links you copied earlier stop
+          working for renamed files. Deleting removes the converted video and its subtitle files. Originals
+          are never touched, and automatic converting will not bring deleted files back.
+        </p>
+      </section>
+      <section id="posters" hidden>
+        <h2>Posters</h2>
+        <div class="bar">
+          <span class="dim intro">Click a title to choose another poster, or to say if it is anime.</span
+          ><button class="needs-host" id="pretry">Search Missing Posters Again</button>
+        </div>
+        <div class="grid" id="grid"></div>
+      </section>
+      <section id="accounts" hidden>
+        <h2>Accounts</h2>
+        <div class="bar">
+          <span class="dim intro"
+            >Friends sign in to the web page with their own account. They can watch and copy links. Turn on
+            Can Convert to let them start conversions on this PC.</span
+          >
+          <span class="push"></span><button id="addaccount" class="primary">Add Account</button>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Username</th>
+                <th>Last Sign-In</th>
+                <th>Signed-In Devices</th>
+                <th>Jellyfin</th>
+                <th>Can Convert</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="arows"></tbody>
+          </table>
+        </div>
+      </section>
+      <section id="plugins" hidden>
+        <h2>Plugins</h2>
+        <div class="bar">
+          <span class="dim intro">What the website can do. Turn off what you don't need.</span>
+          <span class="push"></span><button class="needs-host" id="pcheck">Check for Updates</button>
+        </div>
+        <div id="plist"></div>
+        <div class="group" id="paddbar">
+          <h3>Add a Plugin</h3>
+          <form id="padd" class="bar">
+            <input
+              id="plink"
+              type="url"
+              aria-label="Link to a GitHub Repository or Zip File"
+              placeholder="https://github.com/name/plugin"
+              required
+            />
+            <button class="primary">Add</button>
+            <button type="button" id="pzip">Choose Zip File…</button>
+            <input type="file" id="pfile" accept=".zip" hidden />
+          </form>
+          <p class="dim">
+            Paste the link of a GitHub repository or a zip file, or choose a zip file on this PC. It stays off
+            until you turn it on.
+          </p>
+          <p class="disclaimer">
+            <b>Third-party plugins are not made or checked by Awoovie. You use them at your own risk.</b> A
+            plugin can do everything Awoovie can on this PC, so only use ones from people you trust.
+          </p>
+        </div>
+        <div id="pmaker">
+          <div class="bar">
+            <button id="popen">Open Plugins Folder</button><button id="preload">Load Plugins Again</button>
+            <span class="dim" id="pfolder"></span>
+          </div>
+          <div id="pstrange"></div>
+        </div>
+      </section>
+      <section id="settings" hidden>
+        <h2>Settings</h2>
+        <div id="updates" class="group" hidden></div>
+        <form id="form"></form>
+        <p class="dim">Awoovie {{version}}</p>
+      </section>
+      <section id="logs" hidden>
+        <h2>Logs</h2>
+        <div class="bar">
+          <select id="logview" aria-label="Log View">
+            <option value="simple">Simple</option>
+            <option value="detailed">Detailed</option>
+          </select>
+          <div class="kinds" id="logkinds" role="group" aria-label="Events to Show"></div>
+          <span class="push"></span><button id="logcopy">Copy Logs</button
+          ><button id="logclear">Clear Logs</button>
+        </div>
+        <div id="loglist"></div>
+      </section>
+    </main>
+    <div hidden>{{plugin_html}}</div>
+    <dialog id="dlg"></dialog>
+    <div id="msg" popover="manual"></div>
+    <script src="shared/confirm.js"></script>
+    <script src="shared/connect.js"></script>
+    <script src="shared/scope.js"></script>
+    <script src="app/app.js"></script>
+    <script src="app/addons.js"></script>
+    {{plugin_scripts}}
+  </body>
+</html>

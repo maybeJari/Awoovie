@@ -1,0 +1,15 @@
+{
+  "id": "vrchat",
+  "name": "VRChat Playback",
+  "version": "1.1.0",
+  "author": "Awoovie",
+  "description": "Links that play in VRChat video players, without signing in.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/vrchat",
+  "settings": [
+    {
+      "key": "open_links",
+      "type": "check",
+      "label": "Old VRChat Links Without a Key Still Work (Less Private)"
+    }
+  ]
+}

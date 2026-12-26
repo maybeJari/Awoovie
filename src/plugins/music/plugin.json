@@ -1,0 +1,19 @@
+{
+  "id": "music",
+  "name": "Music",
+  "version": "1.1.0",
+  "author": "Awoovie",
+  "description": "A Music tab with albums, artists and songs, and a player.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/music",
+  "tab": {
+    "place": "more",
+    "order": 40
+  },
+  "settings": [
+    {
+      "key": "folder",
+      "type": "folder",
+      "label": "Music Folder (Empty = Only From Jellyfins)"
+    }
+  ]
+}

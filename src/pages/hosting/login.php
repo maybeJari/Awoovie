@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/auth.php';
+require __DIR__ . '/lib/auth.php';
 if (session()) {
     header('Location: ./');
     exit();

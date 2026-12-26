@@ -1,3 +1,4 @@
+import ast
 import json
 import os
 import re
@@ -74,6 +75,22 @@ def close_app():
         time.sleep(1)
 
 
+def plugin_imports():
+    # plugins are read from their files, so PyInstaller does not see by itself what they need
+    names = set()
+    for file in (SRC / "plugins").rglob("*.py"):
+        for node in ast.walk(ast.parse(file.read_text("utf-8"))):
+            if isinstance(node, ast.Import):
+                names |= {a.name for a in node.names}
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                names.add(node.module)
+    # and what other people's plugins are likely to use
+    names |= {"asyncio", "configparser", "csv", "decimal", "fractions", "gzip", "imaplib", "mimetypes"}
+    names |= {"queue", "random", "smtplib", "sqlite3", "statistics", "string", "tarfile", "uuid", "wave"}
+    options = [f"--hidden-import={name}" for name in sorted(names)]
+    return options + [f"--collect-submodules={name}" for name in ("email", "html", "http", "urllib", "xml")]
+
+
 def build(work):
     subprocess.run(
         [
@@ -86,9 +103,12 @@ def build(work):
             "--name",
             NAME,
             "--icon",
-            str(SRC / "pages" / "icon.ico"),
+            str(SRC / "pages" / "shared" / "icon.ico"),
             "--add-data",
             f"{SRC / 'pages'}{os.pathsep}pages",
+            "--add-data",
+            f"{SRC / 'plugins'}{os.pathsep}plugins",
+            *plugin_imports(),
             "--distpath",
             f"{work}/dist",
             "--workpath",

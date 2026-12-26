@@ -1,0 +1,48 @@
+<select id="musicview" aria-label="Show" hidden>
+  <option value="albums">Albums</option>
+  <option value="artists">Artists</option>
+  <option value="songs">Songs</option>
+</select>
+<select id="musicfrom" aria-label="Music From" hidden></select>
+<button id="playall" class="primary labelled" hidden>
+  <svg class="i solid"><use href="#play" /></svg>Play
+</button>
+<button id="shuffleall" class="labelled" hidden>
+  <svg class="i"><use href="#shuffle" /></svg>Shuffle
+</button>
+<audio id="audio" preload="auto"></audio>
+<section id="tunes" aria-label="Music Player" hidden>
+  <div id="tunes-art"></div>
+  <div class="about"><b id="tunes-title"></b><span id="tunes-artist"></span></div>
+  <div class="buttons">
+    <button id="tunes-shuffle" class="icon wide" title="Shuffle" aria-label="Shuffle">
+      <svg class="i"><use href="#shuffle" /></svg>
+    </button>
+    <button id="tunes-prev" class="icon" title="Previous Song" aria-label="Previous Song">
+      <svg class="i solid"><use href="#prev-i" /></svg>
+    </button>
+    <button id="tunes-toggle" class="icon" title="Play" aria-label="Play or Pause">
+      <svg class="i solid"><use href="#play" /></svg>
+    </button>
+    <button id="tunes-next" class="icon" title="Next Song" aria-label="Next Song">
+      <svg class="i solid"><use href="#next-i" /></svg>
+    </button>
+    <button id="tunes-repeat" class="icon wide" aria-label="Repeat">
+      <svg class="i"><use href="#repeat" /></svg><small id="tunes-one" hidden>1</small>
+    </button>
+  </div>
+  <input type="range" id="tunes-bar" min="0" step="0.1" value="0" aria-label="Position in the Song" />
+  <span id="tunes-time" class="wide"></span>
+  <div class="extra">
+    <input type="range" id="tunes-volume" class="wide" min="0" max="1" step="0.01" aria-label="Volume" />
+    <button id="tunes-link" class="icon wide" title="Copy Song Link" aria-label="Copy Song Link">
+      <svg class="i"><use href="#link" /></svg>
+    </button>
+    <button id="tunes-list" class="icon" title="Playing Next" aria-label="Playing Next">
+      <svg class="i"><use href="#list" /></svg>
+    </button>
+    <button id="tunes-close" class="icon" title="Stop and Close" aria-label="Stop and Close">
+      <svg class="i"><use href="#cross" /></svg>
+    </button>
+  </div>
+</section>

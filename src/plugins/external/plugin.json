@@ -1,0 +1,12 @@
+{
+  "id": "external",
+  "name": "External",
+  "version": "1.1.0",
+  "author": "Awoovie",
+  "description": "Free films from public sources like the Internet Archive.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/external",
+  "tab": {
+    "place": "more",
+    "order": 70
+  }
+}
