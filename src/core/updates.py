@@ -11,7 +11,7 @@ from core import firstrun
 from video import media
 from core.pluginstore import store
 from website.services import services
-from core.settings import FROZEN, PROGRAMS, VERSION, config, log, save_config
+from core.settings import APP_DIR, FROZEN, PROGRAMS, VERSION, config, log, save_config
 
 APP = "Awoovie"
 APP_DOWNLOAD = ("maybeJari/Awoovie", r"Awoovie\.exe")
@@ -22,6 +22,8 @@ PROGRAM_VERSIONS = {
     "Cloudflare": ("cloudflared", "--version"),
     "FFmpeg": ("ffmpeg", "-version"),
 }
+# where installer.iss keeps what it installed
+INSTALLED = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{31C4DA06-4347-4F73-99DD-14722406CA23}_is1"
 FFMPEG_AGE = 30 * 86400  # there is a new one every day
 
 
@@ -263,6 +265,21 @@ class Updates:
             time.sleep(60)  # this one is about to close
         finally:
             fresh.unlink(missing_ok=True)
+
+
+def tell_windows():
+    # the list of installed apps has the version of the installer otherwise
+    if not (WINDOWS and FROZEN):
+        return
+    import winreg
+
+    try:
+        access = winreg.KEY_READ | winreg.KEY_SET_VALUE
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, INSTALLED, 0, access) as key:
+            if Path(winreg.QueryValueEx(key, "InstallLocation")[0]) == APP_DIR:
+                winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, VERSION)
+    except OSError:
+        pass  # not from the installer
 
 
 def remove_old(folder):

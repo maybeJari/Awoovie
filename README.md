@@ -44,8 +44,10 @@ You need Windows 10 or 11, and [Python 3.9 or newer](https://www.python.org/down
 To update, open Settings in the app and press **Update All**. If you change the code yourself, run
 `build.bat` again instead. Your settings and accounts are in `data` and stay.
 
-To give the app to a friend, send only `Awoovie.exe`. They put it in a folder of its own and start it.
-Windows may show a blue warning because the app is not signed: **More info > Run anyway**.
+To give the app to a friend, send `Awoovie-Setup.exe`, which `build.bat` makes too. It installs Awoovie for
+their account, without admin rights, and Windows can uninstall it like any other app. If they already have
+Awoovie in a folder, they can choose that folder to keep their settings. `Awoovie.exe` alone also still works,
+in a folder of its own. Windows may show a blue warning because the app is not signed: **More info > Run anyway**.
 
 The [guide](docs/guide.md) explains every part, including your own web hosting and which Jellyfin
 permissions to pick.
@@ -86,7 +88,7 @@ filled in under Settings. The tray icon and starting with the system are for Win
 | Where | What |
 | --- | --- |
 | `src/app.py` | Starts everything, the window of the app |
-| `src/build.py` | Makes `Awoovie.exe` |
+| `src/build.py`, `src/installer.iss` | Make `Awoovie.exe` and its installer |
 | `src/core` | Settings, updates, the tray icon, and what loads and installs plugins |
 | `src/video` | Finding, converting and streaming files, posters and intros |
 | `src/website` | Sign-in, what the website asks for, the web server, your own hosting |
@@ -97,7 +99,7 @@ filled in under Settings. The tray icon and starting with the system are for Win
 | `src/pages/hosting` | The PHP for your own web hosting |
 
 The version number is `VERSION` in `src/version.py`. Change it before building a new release. The updater
-in the app needs a release with the tag `v` and that number, and the file `Awoovie.exe`. For a version like
+in the app needs a release with the tag `v` and that number, and the file `Awoovie.exe`. Add `Awoovie-Setup.exe` too, for new people. For a version like
 `1.2.0-beta.1`, tick "Set as a pre-release" on GitHub, so only people who turned those on get it.
 
 PyInstaller, which makes the exe, is the only package it needs. Its version is in `requirements.txt`, and

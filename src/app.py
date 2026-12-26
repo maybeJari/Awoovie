@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -34,7 +35,7 @@ from core.settings import (
 )
 from core.templates import control_page, publish, start_page
 from core.tray import MF_CHECKED, MF_GRAYED, Tray
-from core.updates import clean_environment, remove_old, swap, updates
+from core.updates import clean_environment, remove_old, swap, tell_windows, updates
 from website.web import WebActions, accounts, links, look_for_intros, sessions
 
 # the titles pages/app/app.js gives the window
@@ -253,6 +254,25 @@ def open_window():
     webbrowser.open(url)
 
 
+def quit_running():
+    # for the installer. True when no Awoovie is running anymore, also asks versions before this one
+    address, asked = f"http://127.0.0.1:{CONTROL_PORT}/", False
+    for _ in range(60):
+        try:
+            with urllib.request.urlopen(address, timeout=5) as response:
+                token = re.search(r'data-token="([^"]+)"', response.read().decode("utf-8", "replace"))
+            if token and not asked:
+                request = urllib.request.Request(address + "api/quit", b"{}", {"X-Token": token[1]})
+                urllib.request.urlopen(request, timeout=30).close()
+                asked = True
+        except OSError:
+            if asked:
+                time.sleep(2)  # its files are in use a little longer
+            return True
+        time.sleep(0.5)
+    return False
+
+
 def make_server(tries):
     for left in reversed(range(tries)):
         try:
@@ -266,6 +286,8 @@ def make_server(tries):
 if __name__ == "__main__":
     if "--check" in sys.argv:  # from the version before this one, see updates.py
         sys.exit(sys.argv[-1] != VERSION)
+    if "--quit" in sys.argv:
+        sys.exit(not quit_running())
     show, updated = "--no-window" not in sys.argv, "--updated" in sys.argv
     server = make_server(120 if updated else 1)
     if not server:  # already running
@@ -303,6 +325,7 @@ if __name__ == "__main__":
     cleaning.start()
     if updated:
         log(f"Awoovie was updated to {VERSION}", "done")
+        tell_windows()
     progress.starting("Starting Plugins", 40)
     host.start()
     progress.starting("Preparing the Website", 55)
