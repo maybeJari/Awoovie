@@ -41,7 +41,7 @@ You can have more Python files next to `plugin.py`. Get them with `from .other i
   "author": "Your Name",
   "description": "A tab where everyone can leave a message.",
   "github": "https://github.com/name/guestbook",
-  "app": "1.1.0",
+  "app": "1.2.0",
   "tab": { "name": "Guestbook", "place": "more", "order": 100 },
   "settings": [{ "key": "most", "type": "number", "label": "How Many Messages to Keep", "default": 50 }]
 }
