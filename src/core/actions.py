@@ -226,6 +226,7 @@ def save_settings(data):
     if any(config[k] != before[k] for k in ("username", "password_hash")):
         sessions.sign_out(before["username"])
         host.tell("account_renamed", before["username"], config["username"], everyone=True)
+        places.rename_user(before["username"].lower(), config["username"].lower())
     hosting.upload_soon()
     if "autostart" in data:
         set_autostart(data["autostart"])

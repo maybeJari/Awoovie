@@ -36,6 +36,10 @@ PAGE, MOST = 500, 100_000  # items asked for at once, and from one jellyfin
 CLIENT = 'MediaBrowser Client="Awoovie", Device="Awoovie", Version="1.0"'
 
 
+class NotOutside(ValueError):
+    pass
+
+
 def clean_address(text):
     text = text.strip().rstrip("/")
     if not re.match(r"https?://", text, re.I):
@@ -48,18 +52,33 @@ def clean_address(text):
     return f"{parts.scheme.lower()}://{parts.netloc}{path}"
 
 
+def reach(name, port, home):
+    # friends may not reach into the home network through this server, or find out what is there
+    if home:
+        return socket.create_connection((name, port), 15)
+    found = [f[4][0] for f in socket.getaddrinfo(name, port, type=socket.SOCK_STREAM)]
+    outside = [ip for ip in found if ipaddress.ip_address(ip.split("%")[0]).is_global]
+    if not outside:
+        raise NotOutside("Use an address that works from outside, not a home network address")
+    for ip in outside:
+        try:
+            return socket.create_connection((ip, port), 15)
+        except OSError as error:
+            problem = error
+    raise problem
+
+
 def connect(address, home):
-    # friends may not reach into the home network through this server
     parts = urllib.parse.urlsplit(address)
     secure = parts.scheme == "https"
     try:
         port = parts.port or (443 if secure else 80)
-        sock = socket.create_connection((parts.hostname, port), 15)
+        sock = reach(parts.hostname, port, home)
+    except NotOutside:
+        raise
     except (OSError, ValueError):
         raise Offline(NOT_ANSWERING) from None
     try:
-        if not home and not ipaddress.ip_address(sock.getpeername()[0].split("%")[0]).is_global:
-            raise ValueError("Use an address that works from outside, not a home network address")
         if secure:
             context = ssl.create_default_context()
             context.minimum_version = ssl.TLSVersion.TLSv1_2  # python 3.9 also takes older ones

@@ -20,6 +20,7 @@ from core.templates import login_page, signup_page, web_manifest
 
 COOKIE = "ms_session"
 MAX_FAILS, BLOCK_SECONDS = 5, 15 * 60
+WRONG_SECONDS = 1.5  # how long a wrong sign-in takes
 
 
 class Sessions:
@@ -724,22 +725,28 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
             client, now = self._client(), time.time()
             if not busy.acquire(timeout=15):
                 return self._page(503, "The server is busy. Try again in a moment.", user)
+            started = time.monotonic()
             try:
                 for key in [k for k, v in fails.items() if v[1] < now]:
                     del fails[key]
                 count = fails.get(client, (0, 0))[0]
                 if count >= MAX_FAILS:
                     return self._page(429, "Too many wrong attempts. Try again in 15 minutes.", user)
-                if not password_ok(user, password):
+                wrong = not password_ok(user, password)
+                if wrong:
                     fails[client] = (count + 1, now + BLOCK_SECONDS)
                     log("Someone typed a wrong username or password", "warning", f"From {client}")
-                    return self._page(401, "Wrong username or password.", user)
-                fails.pop(client, None)
+                else:
+                    fails.pop(client, None)
             except (OSError, RuntimeError, http.client.HTTPException) as error:
                 log("Could not check a sign-in", "error", error)
                 return self._page(503, "Sign-in is not available right now. Check the app's log.", user)
             finally:
                 busy.release()
+            if wrong:
+                # always as long, or the time would tell which names exist
+                time.sleep(max(0, started + WRONG_SECONDS - time.monotonic()))
+                return self._page(401, "Wrong username or password.", user)
             accounts.seen(user)
             log(f"{user} signed in", "people", f"From {client}")
             remember = "remember" in form

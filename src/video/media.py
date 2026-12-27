@@ -263,6 +263,7 @@ class Origins:
         self.data = read_json(file, {})
         self.probe_file = Path(file).with_name("probes.json")
         self.probes = read_json(self.probe_file, {})
+        self.damaged = {}  # files that could not be read: their stamp, and when to try again
 
     def probe_new(self, cfg, paths):
         found = {}
@@ -273,9 +274,15 @@ class Origins:
                 known = self.probes.get(path, {})
                 if known.get("stamp") == stamp and "length" in known:
                     continue
+                failed, again = self.damaged.get(path, (None, 0))
+                if failed == stamp and time.time() < again:
+                    continue
                 details = probe(cfg, path)
                 streams, length = details["streams"], float(details["format"].get("duration") or 0)
-            except (OSError, RuntimeError, ValueError):
+            except OSError:
+                continue
+            except (RuntimeError, ValueError):
+                self.damaged[path] = stamp, time.time() + 3600
                 continue
             video = next((s for s in streams if s["codec_type"] == "video"), {})
             audio = next((s for s in streams if s["codec_type"] == "audio"), {})

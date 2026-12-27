@@ -37,6 +37,14 @@ class Places:
                 media.write_json(self.file, self.items)
         return {"mark": self.mark(user)}
 
+    def rename_user(self, old, new):
+        with self.lock:
+            if old == new or old not in self.items:
+                return
+            self.items = {new if u == old else u: p for u, p in self.items.items() if u != new}
+            self.marks.pop(new, None)
+            media.write_json(self.file, self.items)
+
     def remove_user(self, user):
         with self.lock:
             self.items = {u: p for u, p in self.items.items() if u != user}

@@ -234,12 +234,31 @@ class Services:
             self.address = ""
             if config["tunnel_mode"] != "off":
                 progress.starting("Opening the Tunnel", 95)
-            if config["tunnel_mode"] == "named":
-                self._named_tunnel()
-            elif config["tunnel_mode"] == "quick":
-                self._quick_tunnel()
+            self._open_tunnel()
             self.wanted = True
             log("Server started", "done")
+
+    def healthy(self):
+        # nothing runs at all after a start that failed
+        return bool(self.processes) and all(p.poll() is None for p in self.processes.values())
+
+    def repair(self):
+        # a tunnel that stopped is no reason to interrupt people who watch at home
+        with self.lock:
+            if self.status().get("caddy") == "running":
+                self.address = ""
+                self._open_tunnel()
+                return
+            try:
+                self.start()
+            finally:
+                self.wanted = True  # or it would not be tried again
+
+    def _open_tunnel(self):
+        if config["tunnel_mode"] == "named":
+            self._named_tunnel()
+        elif config["tunnel_mode"] == "quick":
+            self._quick_tunnel()
 
     def _named_tunnel(self):
         settings = config["tunnel_config"]
@@ -317,15 +336,23 @@ def share_address():
 
 
 def watchdog():
+    tried, problem = False, ""
     while True:
         time.sleep(10)
         with services.lock:
-            if not services.wanted or all(p.poll() is None for p in services.processes.values()):
+            if not services.wanted or services.healthy():
+                tried, problem = False, ""
                 continue
-            log("The web server or tunnel stopped unexpectedly. Starting it again.", "warning")
+            # it keeps trying, but the log only says so once
+            log(
+                "The web server or tunnel stopped unexpectedly. Starting it again.",
+                "warning",
+                simple=not tried,
+            )
+            tried = True
             try:
-                services.start()
+                services.repair()
             except Exception as error:
-                log("Could not start the server again", "error", error)
-                services.wanted = True
+                log("Could not start the server again", "error", error, simple=str(error) != problem)
+                problem = str(error)
         time.sleep(20)
