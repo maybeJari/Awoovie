@@ -5,10 +5,13 @@ from .codes import Invites, scramble
 
 class Inviting(Plugin):
     # signup.html is the page people make their account on, login.py takes what they send
-    mark = staticmethod(scramble)
 
     def setup(self):
         self.invites = Invites(DATA / "invites.json")
+
+    def mark(self, found):
+        # the app asks this for a code, and also calls it with the library like in every other plugin
+        return scramble(found) if isinstance(found, str) else None
 
     def badge(self):
         return len(self.invites.requests)
