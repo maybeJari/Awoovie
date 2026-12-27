@@ -236,7 +236,7 @@ Admin page on the website, so `askPlugin` only works for them in the app on the 
 
 **On GitHub.** Put the folder in a repository, at the top or in a folder of its own. Set `github` to that link.
 People paste the same link under Add a Plugin. For an update, raise `version` in `plugin.json` on the main
-branch. There is no need for a release. People see **Update to** after Check for Updates.
+branch. There is no need for a release. People see **Update to** after Check Now.
 
 **As a zip.** Zip the folder. People press Choose Zip File, or paste a link to the zip that starts with `https://`.
 There can be other files around it, but only one plugin. To update it, they turn the plugin off and add the

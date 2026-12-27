@@ -72,6 +72,7 @@ DEFAULTS = {
     "parallel": 2,
     "start_servers": True,
     "check_updates": True,
+    "check_plugins": True,
     "pre_releases": False,
 }
 
@@ -103,6 +104,8 @@ if os.name != "nt":
 SITE.mkdir(exist_ok=True)
 saved = media.read_json(DATA / "settings.json", {})
 config = {**DEFAULTS, **saved}
+if "check_plugins" not in saved:
+    config["check_plugins"] = config["check_updates"]  # one switch did both before
 # which plugins are on, and their settings: {"music": {"on": True, "settings": {"folder": "D:/Music"}}}
 config.setdefault("plugins", {})
 # older versions had these with the other settings

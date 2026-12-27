@@ -932,7 +932,7 @@ async function loadSettings() {
       .append(el('p', { className: 'dim', textContent: `Address at home: ${s.local_address}` }));
   if (!remote) {
     showHosting();
-    loadUpdates();
+    loadUpdates({ opened: true });
   }
   if (remote)
     $('form').append(
@@ -986,14 +986,13 @@ function showHosting() {
 // ---- updates
 const NAMES = { Cloudflare: 'Cloudflare Tunnel' };
 const UPDATE_OPTIONS = {
-  check_updates: 'Look for Updates Every Day',
+  check_updates: 'Check for Updates Automatically',
   pre_releases: 'Get Pre-Release Versions of Awoovie',
 };
-let lastCheck = 0,
-  triesLeft = 90;
-async function loadUpdates(now = false) {
-  const u = await api('updates', { now: now || !lastCheck });
-  lastCheck = u.checked || lastCheck || 1;
+let triesLeft = 90;
+// opened looks for updates when that is automatic and the last check was a while ago, now always does
+async function loadUpdates(how = {}) {
+  const u = await api('updates', how);
   drawUpdates(u);
   if (u.busy) return setTimeout(followUpdate, 700);
   // the programs may be somewhere else now
@@ -1047,13 +1046,18 @@ function drawUpdates(u) {
   };
   // these are saved right away, they are not in the form
   const option = ([name, label]) => {
-    const input = el('input', { type: 'checkbox', id: 'set-' + name, checked: u.options[name], disabled: u.busy });
+    const input = el('input', {
+      type: 'checkbox',
+      id: 'set-' + name,
+      checked: u.options[name],
+      disabled: u.busy,
+    });
     input.onchange = async () => {
       input.disabled = true;
       try {
         await api('save', { [name]: input.checked });
       } finally {
-        loadUpdates();
+        loadUpdates({ opened: true });
       }
     };
     return el('div', { className: 'field' }, el('label', { textContent: label, htmlFor: input.id }), input);
@@ -1065,7 +1069,7 @@ function drawUpdates(u) {
     onclick: () => update(waiting),
   });
   all.hidden = waiting.length < 2;
-  const progress = el('div', { className: 'job' }, el('span', { textContent: u.stage }));
+  const progress = el('div', { className: 'job' }, el('span', { textContent: u.stage || 'Reading Versions' }));
   if (u.progress)
     progress.append(
       el('span', { className: 'dim', textContent: u.progress + '%' }),
@@ -1081,7 +1085,7 @@ function drawUpdates(u) {
       'div',
       { className: 'bar' },
       all,
-      el('button', { textContent: 'Check Now', disabled: u.busy, onclick: () => loadUpdates(true) }),
+      el('button', { textContent: 'Check Now', disabled: u.busy, onclick: () => loadUpdates({ now: true }) }),
     ),
     ...Object.entries(UPDATE_OPTIONS).map(option),
   );

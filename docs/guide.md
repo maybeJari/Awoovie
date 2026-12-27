@@ -44,7 +44,8 @@ can change about it. On the Admin page you can do this too, except for folders a
 - Without Invites nobody can make an account with a code. Accounts that are there stay.
 
 To add a plugin, paste the link of its GitHub repository or a link to a zip file under Add a Plugin, or press
-Choose Zip File. It stays off until you turn it on. Check for Updates looks for newer versions on GitHub. For a
+Choose Zip File. It stays off until you turn it on. The app looks for newer versions on GitHub once a day,
+unless you turn off "Check for Updates Automatically" there, and "Check Now" always looks. For a
 plugin from a zip without a GitHub link, turn it off and add the newer zip. Its settings stay.
 Two plugins from different people can have the same name, look at who made them on the card.
 
@@ -69,7 +70,10 @@ from the admin page on the website.
 - If you chose your own copy of a program in Settings, it is left alone. The new one goes into the
   `server` folder and is used from then on.
 
-Turn off "Look for Updates Every Day" under Updates in Settings to only check when you open Settings.
+It also checks when you open Settings, at most once an hour. Turn off "Check for Updates Automatically"
+there to only check when you press "Check Now". Plugins have their own switch on the Plugins page.
+
+GitHub answers a limited number of times an hour. When that runs out, the app says when you can try again.
 
 Turn on "Get Pre-Release Versions of Awoovie" there to try new versions early. They can have more bugs.
 When you turn it off, you keep the version you have until a newer finished one is out.

@@ -6,8 +6,9 @@ const addPanel = (id, draw) => panels.set(id, draw);
 const askPlugin = (id, ask, data = {}) => api('plugin_ask', { id, do: ask, data });
 
 async function loadPlugins() {
-  const { plugins, strange, folder } = await api('plugins');
+  const { plugins, strange, folder, check } = await api('plugins');
   addons = plugins;
+  $('pauto').checked = check;
   $('pfolder').textContent = folder;
   $('pstrange').replaceChildren(
     ...strange.map((s) => el('p', { className: 'bad', textContent: `${s.folder}: ${s.error}` })),
@@ -174,7 +175,7 @@ function fillDetails(box, p) {
   }
 }
 
-for (const id of ['paddbar', 'pmaker']) $(id).hidden = remote;
+for (const id of ['paddbar', 'pmaker', 'pautolabel']) $(id).hidden = remote;
 async function addAddon(name, data) {
   const buttons = $('padd').querySelectorAll('button');
   for (const b of buttons) b.disabled = true;
@@ -206,7 +207,7 @@ $('pfile').onchange = async () => {
   await addAddon('plugin_zip', { zip });
 };
 const checkButton = working(
-  'Check for Updates',
+  'Check Now',
   'Checking…',
   async () => {
     await api('plugin_check');
@@ -217,6 +218,15 @@ const checkButton = working(
 );
 checkButton.hidden = remote;
 $('pcheck').replaceWith(checkButton);
+$('pauto').onchange = async () => {
+  $('pauto').disabled = true;
+  try {
+    await api('save', { check_plugins: $('pauto').checked });
+  } finally {
+    $('pauto').disabled = false;
+    loadPlugins();
+  }
+};
 $('popen').onclick = () => api('plugin_folder');
 $('preload').onclick = async () => {
   await api('plugin_reload');

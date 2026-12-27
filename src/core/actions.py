@@ -508,7 +508,12 @@ def _plugins(data):
     for plugin in found:
         plugin["new"] = store.new.get(plugin["id"], "")
         plugin["problem"] = store.errors.get(plugin["id"], "")
-    return {"plugins": found, "strange": [] if away else host.strange, "folder": "" if away else str(ADDED)}
+    return {
+        "plugins": found,
+        "strange": [] if away else host.strange,
+        "folder": "" if away else str(ADDED),
+        "check": config["check_plugins"],
+    }
 
 
 @action
@@ -597,7 +602,7 @@ def settings(data):
 def save(data):
     before = config["pre_releases"]
     save_settings(data)
-    if config["pre_releases"] != before:
+    if config["pre_releases"] != before and config["check_updates"]:
         updates.check()
 
 
@@ -630,6 +635,8 @@ def site_upload(data):
 def _updates(data):
     if data.get("now"):
         updates.check()
+    elif data.get("opened"):
+        updates.opened()
     return updates.overview()
 
 

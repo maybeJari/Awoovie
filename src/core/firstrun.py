@@ -2,6 +2,8 @@ import hashlib
 import json
 import re
 import shutil
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -38,10 +40,28 @@ def open_url(url):
     return urllib.request.urlopen(request, timeout=30)
 
 
+class LimitReached(RuntimeError):
+    # GitHub answers 60 times an hour, everything on the same internet connection counts together
+    def __init__(self, until):
+        # to the next whole minute, or it would be a little too early
+        clock = time.strftime("%H:%M", time.localtime(until + 59))
+        super().__init__(f"GitHub's limit is reached, try again at {clock}")
+        self.until = until
+
+
+def ask_github(path):
+    try:
+        with open_url(GITHUB + path) as response:
+            return json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        if error.code in (403, 429) and error.headers.get("X-RateLimit-Remaining") == "0":
+            raise LimitReached(int(error.headers.get("X-RateLimit-Reset") or time.time() + 3600)) from None
+        raise
+
+
 def newest(name, repo, pattern, order=None):
     # github leaves pre-releases out of latest. With order they count too, it gets the tag and sorts them
-    with open_url(f"{GITHUB}/repos/{repo}/releases" + ("?per_page=30" if order else "/latest")) as response:
-        answer = json.loads(response.read())
+    answer = ask_github(f"/repos/{repo}/releases" + ("?per_page=30" if order else "/latest"))
     releases = sorted(answer, key=lambda r: order(r["tag_name"]), reverse=True) if order else [answer]
     for release in releases:
         asset = next((a for a in release["assets"] if re.fullmatch(pattern, a["name"])), None)

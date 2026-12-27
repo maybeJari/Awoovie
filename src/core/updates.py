@@ -4,6 +4,7 @@ import shutil
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from core import firstrun
 from video import media
 from core.pluginstore import store
 from website.services import services
-from core.settings import APP_DIR, FROZEN, PROGRAMS, VERSION, config, log, save_config
+from core.settings import APP_DIR, DATA, FROZEN, PROGRAMS, VERSION, config, log, save_config
 
 APP = "Awoovie"
 APP_DOWNLOAD = ("maybeJari/Awoovie", r"Awoovie\.exe")
@@ -25,6 +26,7 @@ PROGRAM_VERSIONS = {
 # where installer.iss keeps what it installed
 INSTALLED = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{31C4DA06-4347-4F73-99DD-14722406CA23}_is1"
 FFMPEG_AGE = 30 * 86400  # there is a new one every day
+CHECK_AGE = 3600  # GitHub does not answer more than 60 times an hour
 
 
 def numbers(version):
@@ -47,6 +49,30 @@ def ask_version(program, flag):
     if answer.returncode or not text:
         raise RuntimeError(f"{Path(program).name} does not start")
     return re.sub(r"^\w+ version |^v", "", text.splitlines()[0]).split()[0]
+
+
+def program_path(name):
+    return shutil.which(config[PROGRAM_VERSIONS[name][0]])
+
+
+def installed():
+    # other systems update the programs by themselves
+    return [APP, *(name for name in PROGRAM_VERSIONS if WINDOWS and program_path(name))]
+
+
+def version_of(name):
+    return VERSION if name == APP else ask_version(program_path(name), PROGRAM_VERSIONS[name][1])
+
+
+def new_item(name, now=""):
+    return {"name": name, "now": now, "new": "", "update": False, "manual": "", "error": ""}
+
+
+def failed_item(item, error):
+    # what was found before still counts
+    log(f"Could not check {item['name']} for updates", "warning", error, simple=False)
+    limited = isinstance(error, firstrun.LimitReached)
+    return {**item, "error": f"{error}." if limited else "Could not check this one. Try again later."}
 
 
 def built(program, version):
@@ -88,8 +114,12 @@ def swap_back(target):
 
 class Updates:
     def __init__(self):
-        self.items = []
-        self.checked = 0
+        self.file = DATA / "updates.json"
+        saved = media.read_json(self.file, {})
+        # another version of the app has to look for itself
+        known = saved if saved.get("app") == VERSION else {}
+        self.items, self.checked = known.get("items", []), known.get("checked", 0)
+        self.limited = known.get("limited", 0)  # until when GitHub does not answer
         self.stage = self.error = ""
         self.progress = 0
         self.lock = threading.Lock()
@@ -99,7 +129,6 @@ class Updates:
     def overview(self):
         return {
             "items": self.items,
-            "checked": self.checked,
             "stage": self.stage,
             "progress": self.progress,
             "error": self.error,
@@ -114,6 +143,8 @@ class Updates:
         # one thing at a time, the window follows it with overview()
         if not self.lock.acquire(blocking=False):
             return
+        if not self.items:
+            self.items = [new_item(name, VERSION if name == APP else "") for name in installed()]
         self.error, self.progress = "", 0
 
         def run():
@@ -128,6 +159,19 @@ class Updates:
 
         threading.Thread(target=run, daemon=True).start()
 
+    def recent(self):
+        # whether the last answers are still good enough. After a problem it can be tried again right away
+        if any(i["error"] for i in self.items):
+            return time.time() < self.limited
+        return time.time() - self.checked < CHECK_AGE
+
+    def opened(self):
+        # someone looks at the list. Without automatic checks only the installed versions are read
+        if not config["check_updates"]:
+            self._run(self._read_installed)
+        elif not self.recent():
+            self.check()
+
     def check(self):
         self._run(self._check)
 
@@ -137,53 +181,70 @@ class Updates:
     def watch(self):
         time.sleep(60)
         while True:
-            if config["check_updates"] and config["setup_done"]:
+            if config["setup_done"]:
                 before = [*self.waiting(), *store.waiting()]
-                self.check()
-                store.check()
+                if config["check_updates"] and not self.recent():
+                    self.check()
+                if config["check_plugins"]:
+                    store.check()
                 with self.lock:
                     fresh = [n for n in [*self.waiting(), *store.waiting()] if n not in before]
                 if fresh:
                     self.found(fresh)
             time.sleep(86400)
 
+    def _read_installed(self):
+        with ThreadPoolExecutor(4) as pool:
+            self.items = list(pool.map(self._current, installed()))
+
     def _check(self):
         self.stage = "Checking for Updates"
-        items = [self._look(APP, self._app)]
-        for name, (key, _) in PROGRAM_VERSIONS.items():
-            # other systems update these by themselves
-            if WINDOWS and shutil.which(config[key]):
-                items.append(self._look(name, self._program))
-        self.items, self.checked = items, time.time()
+        self._read_installed()  # shows right away, GitHub takes longer
+        with ThreadPoolExecutor(4) as pool:
+            self.items = list(pool.map(self._look, self.items))
+        self.checked = time.time()
+        media.write_json(
+            self.file,
+            {"app": VERSION, "items": self.items, "checked": self.checked, "limited": self.limited},
+        )
 
-    def _look(self, name, find):
-        item = {"name": name, "now": "", "new": "", "update": False, "manual": "", "error": ""}
+    def _current(self, name):
         try:
-            item.update(find(name))
+            now = version_of(name)
         except Exception as error:
-            log(f"Could not check {name} for updates", "warning", error, simple=False)
-            item["error"] = "Could not check this one. Try again later."
-        return item
+            return failed_item(new_item(name), error)
+        # what the last check found counts until this one is done
+        known = next((i for i in self.items if i["name"] == name and i["now"] == now), None)
+        return known or new_item(name, now)
 
-    def _app(self, name):
+    def _look(self, item):
+        name, now = item["name"], item["now"]
+        if not now:
+            return item
+        try:
+            found = self._app() if name == APP else self._program(name, now)
+            return {**new_item(name, now), **found}
+        except Exception as error:
+            if isinstance(error, firstrun.LimitReached):
+                self.limited = error.until
+            return failed_item(item, error)
+
+    def _app(self):
         release, _ = newest_app()
         new = release["tag_name"].lstrip("v")
         update = order(new) > order(VERSION)
         manual = "" if WINDOWS and FROZEN else release["html_url"]
-        return {"now": VERSION, "new": new, "update": update and not manual, "manual": update and manual}
+        return {"new": new, "update": update and not manual, "manual": update and manual}
 
-    def _program(self, name):
-        key, flag = PROGRAM_VERSIONS[name]
+    def _program(self, name, now):
         repo, pattern, _ = firstrun.PROGRAMS[name]
-        program = shutil.which(config[key])
-        now = ask_version(program, flag)
         release, asset = firstrun.newest(name, repo, pattern)
         if name != "FFmpeg":
             new = release["tag_name"].lstrip("v")
-            return {"now": now, "new": new, "update": numbers(new) > numbers(now)}
+            return {"new": new, "update": numbers(new) > numbers(now)}
         date = datetime.fromisoformat(asset["updated_at"].replace("Z", "+00:00"))
-        old = date.timestamp() - built(program, now) > FFMPEG_AGE
-        return {"now": now, "new": f"{date:%Y-%m-%d}", "update": old}
+        old = date.timestamp() - built(program_path(name), now) > FFMPEG_AGE
+        return {"new": f"{date:%Y-%m-%d}", "update": old}
 
     def _install(self, names):
         wanted = [name for name in self.waiting() if name in names]
