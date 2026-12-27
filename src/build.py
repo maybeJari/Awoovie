@@ -259,6 +259,8 @@ def main():
         print("\nDone. Start", ROOT / EXE)
     if setup:
         print("To install it on another PC, use", ROOT / SETUP)
+    elif os.name == "nt":
+        sys.exit(2)  # build.bat stays open, so the reason can be read
 
 
 if __name__ == "__main__":
