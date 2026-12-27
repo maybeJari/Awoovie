@@ -173,7 +173,7 @@ class Services:
         self.processes = {}
         self.error = ""
         self.address = ""
-        self.wanted = False
+        self.wanted = self.starting = False
         self.lock = threading.RLock()
 
     def status(self):
@@ -200,12 +200,15 @@ class Services:
         threading.Thread(target=read, daemon=True).start()
 
     def start(self):
+        self.starting = True
         try:
             self._start()
             self.error = ""
         except Exception as error:
             self.error = str(error)
             raise
+        finally:
+            self.starting = False
 
     def _start(self):
         with self.lock:

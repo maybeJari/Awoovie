@@ -323,6 +323,30 @@ function drawQueue(jobs) {
   else clear?.remove();
 }
 
+let server = {},
+  pressed = ''; // Start or Stop, until it is done
+function drawServer() {
+  const { on, some, starting, wanted } = server,
+    busy = pressed === 'start' || starting;
+  $('start').textContent = busy ? 'Starting…' : on ? 'Started' : 'Start';
+  $('start').classList.toggle('started', !!on && !busy);
+  $('start').disabled = !!pressed || busy || on;
+  $('stop').textContent = pressed === 'stop' ? 'Stopping…' : 'Stop';
+  // also while it keeps trying to start by itself
+  $('stop').disabled = !!pressed || busy || !(some || wanted);
+  if (busy || pressed === 'stop') $('why').textContent = '';
+}
+async function press(name) {
+  pressed = name;
+  drawServer();
+  try {
+    await api(name);
+  } finally {
+    pressed = '';
+    await poll().catch(() => {});
+  }
+}
+
 let running = 0;
 async function poll() {
   const s = await api('status');
@@ -336,6 +360,9 @@ async function poll() {
   $('s-tunnel').hidden = s.tunnel_mode === 'off';
   const on = s.services.caddy === 'running' && (s.tunnel_mode === 'off' || s.services.tunnel === 'running');
   $('why').textContent = on ? '' : s.service_error || 'Stopped. The website is offline.';
+  const some = Object.values(s.services).includes('running');
+  server = { on, some, starting: s.starting, wanted: s.wanted };
+  drawServer();
   $('onlineserver').hidden = !s.online;
   if (s.online) {
     $('s-online').className = s.online.state === 'Online' ? 'pill running' : 'pill';
@@ -1257,12 +1284,8 @@ $('delete').onclick = async () => {
     loadConverted();
   }
 };
-$('start').onclick = async () => {
-  say('Starting…');
-  await api('start');
-  say('Server started');
-};
-$('stop').onclick = () => api('stop');
+$('start').onclick = () => press('start');
+$('stop').onclick = () => press('stop');
 $('site').onclick = () => (remote ? (location = hosted ? './' : '/') : api('open_site'));
 if (remote) {
   document.title = `Admin · ${siteName}`;

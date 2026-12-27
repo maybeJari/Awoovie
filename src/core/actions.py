@@ -243,6 +243,8 @@ def save_settings(data):
 def status(data):
     return {
         "services": services.status(),
+        "starting": services.starting,
+        "wanted": services.wanted,
         "closing": progress.leaving(),
         "service_error": services.error,
         "jobs": [{**j, **title_info(j["path"])} for j in list(converter.jobs)],
