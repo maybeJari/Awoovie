@@ -6,9 +6,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from video import media
-from core.pluginhost import Plugin, Reply
-from core.settings import DATA, SITE, config
+from core.plugin_api import DATA, SITE, Plugin, Reply, ffmpeg, file_id, read_json, write_json
 
 from .formats import KINDS, PICTURES, PROBLEMS, Unreadable, open_book, opf_details
 
@@ -35,7 +33,7 @@ class Books(Plugin):
         self.file, self.list_file = DATA / "books.json", SITE / "books.json"
         self.covers = SITE / "covers"
         self.covers.mkdir(exist_ok=True)
-        self.known = media.read_json(self.file, {})
+        self.known = read_json(self.file, {})
         self.books, self.text = {}, ""
 
     def start(self):
@@ -72,14 +70,14 @@ class Books(Plugin):
             with ThreadPoolExecutor(4) as pool:
                 found = list(pool.map(lambda p: self._read(p, files[p], root), part))
             self.known.update({p: {**about, "stamp": files[p]} for p, about in zip(part, found)})
-            media.write_json(self.file, self.known)
+            write_json(self.file, self.known)
             self._publish(files, root)
         # an unplugged drive looks empty, what is known about it stays
         gone = [p for p in self.known if p not in files] if files or not root else []
         for path in gone:
             del self.known[path]
         if gone:
-            media.write_json(self.file, self.known)
+            write_json(self.file, self.known)
         if new:
             self.log(f"Found {len(new)} new book(s)", "done")
         self._publish(files, root)
@@ -118,7 +116,7 @@ class Books(Plugin):
         return {**about, "reads": reads, "cover": self._make_cover(path, cover)}
 
     def _make_cover(self, path, picture):
-        name = media.file_id("book|" + path)
+        name = file_id("book|" + path)
         target, temp = self.covers / f"{name}.jpg", self.covers / f"{name}.tmp"
         file = Path(path)
         beside = [file.with_suffix(e) for e in (".jpg", ".jpeg", ".png")]
@@ -133,7 +131,7 @@ class Books(Plugin):
                 return False
             args = ["-y", "-nostdin", "-loglevel", "error", "-i", str(source), "-frames:v", "1"]
             size = ["-vf", "scale='min(420,iw)':-2", "-q:v", "4", str(target)]
-            return not media.run([config["ffmpeg"], *args, *size]).returncode and target.exists()
+            return not ffmpeg([*args, *size]).returncode and target.exists()
         except OSError:
             return False
         finally:
@@ -145,7 +143,7 @@ class Books(Plugin):
             known = self.known.get(path)
             if not known:
                 continue
-            code, kind = media.file_id("book|" + path), Path(path).suffix.lower()
+            code, kind = file_id("book|" + path), Path(path).suffix.lower()
             parts = path[len(start) :].split(os.sep)
             books[code] = {
                 "id": code,
@@ -167,7 +165,7 @@ class Books(Plugin):
         public.sort(key=lambda b: (b["title"].lower(), b["id"]))
         text = json.dumps(public)
         if text != self.text or not self.list_file.exists():
-            media.write_json(self.list_file, public)
+            write_json(self.list_file, public)
             self.text = text
 
     def name_of(self, wanted):

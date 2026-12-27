@@ -29,7 +29,7 @@ body:
     attributes:
       label: Awoovie Version
       description: It is at the bottom of Settings.
-      placeholder: 1.0.1
+      placeholder: 1.2.0
     validations:
       required: true
   - type: dropdown

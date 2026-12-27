@@ -47,6 +47,11 @@ async function loadJellyfin() {
     const r = await ask('web/jellyfin' + have, { cache: 'no-store' }).catch(() => ({}));
     if (r.status === 401) signIn();
     if (r.ok) return await use(r, false);
+    // the plugin was turned off while this page was open
+    if (r.status === 404) {
+      if (jelly.mark !== 'off' && run === jelly.run) setJellyfin({ servers: [], items: [], mark: 'off' });
+      return;
+    }
     if (!hosted) throw new Error();
     // the hosted website knows the shared ones that work without the server
     const saved = await fetch('api/jellyfin.php' + have, { cache: 'no-store' });

@@ -1,5 +1,4 @@
-from video.library import recent, shown
-from core.pluginhost import Plugin
+from core.plugin_api import Plugin, library_items, shown
 
 from .rooms import Rooms
 
@@ -14,9 +13,9 @@ class Together(Plugin):
         self.rooms = Rooms(self.log)
 
     def _shared(self, wanted, user):
-        # a video in a jellyfin that is shared with this user
-        jellyfin = self.host.on("jellyfin")
-        return jellyfin.find(wanted, user) if jellyfin else None
+        # a video that another plugin brings along, like one in a Jellyfin
+        found = self.host.ask("video", wanted, user)
+        return found.item if found else None
 
     def _title(self, wanted, user):
         # empty when it is not there, or not for this user. The address of a file changes when it is
@@ -25,7 +24,7 @@ class Together(Plugin):
             number = i["file"] if i["episode"] is None else i["episode"]
             return i["key"] if i["season"] is None else f"{i['key']}|{i['season']}|{number}"
 
-        items = [i for part in recent() for i in part if name(i) == wanted and shown(i)]
+        items = [i for part in library_items() for i in part if name(i) == wanted and shown(i)]
         if not items:
             items = [found[1] for found in [self._shared(wanted, user)] if found]
         if not items:

@@ -262,14 +262,8 @@ const TYPES = {
   'anime-movie': (t) => t.kind === 'movie' && t.anime,
   'anime-tv': (t) => t.kind === 'tv' && t.anime,
 };
-// the original works in VRChat too, the server or the jellyfin converts it while it plays
-function playsLive(f) {
-  if (f.download || !plugins.has('vrchat') || quiet.has('vrchat')) return false;
-  const { type, video: picture, tenbit, audio: sound } = f.source || {};
-  const plain = type === '.mp4' && picture === 'h264' && !tenbit && ['aac', 'mp3', ''].includes(sound);
-  if (f.server) return !!f.link || plain || convertersOf(f).length > 0;
-  return !!f.source && status.transcode;
-}
+// whether a plugin has a place where the original plays without converting it first
+const playsLive = (f) => !!askPlugins('live', f);
 function draw() {
   // a plugin draws its tab by itself, or says which titles belong in it
   const tab = openTab(),
@@ -397,7 +391,7 @@ function draw() {
     node.check.title = e.all > 1 ? `${e.ready} of ${e.all} Converted` : 'Converted';
     node.live.hidden = !e.live;
     node.live.title =
-      (e.all > 1 ? `${e.live} of ${e.all} Play` : 'Plays') + ' in VRChat Without Converting First';
+      (e.all > 1 ? `${e.live} of ${e.all} Play` : 'Plays') + ` ${askPlugins('liveText')}`;
   }
   $('count').textContent = waiting ? '' : `${shown.length} Title${shown.length === 1 ? '' : 's'}`;
   const sign = !waiting && tab?.sign?.();

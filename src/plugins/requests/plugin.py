@@ -1,13 +1,10 @@
-from video.library import posters, recent
-from core.pluginhost import Plugin
-from video.posters import plain
-from core.settings import DATA
+from core.plugin_api import DATA, Plugin, library_items, plain, posters
 
 from .wishes import Wishes
 
 
 def is_here(title, year, kind):
-    for item in (i for part in recent() for i in part):
+    for item in (i for part in library_items() for i in part):
         years = not year or not item["year"] or abs(item["year"] - year) <= 1
         same_kind = (item["season"] is None) == (kind == "movie")
         if same_kind and years and plain(item["title"]) == plain(title):

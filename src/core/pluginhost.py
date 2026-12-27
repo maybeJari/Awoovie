@@ -33,20 +33,40 @@ class Offline(Exception):
 
 class Reply:
     # what web() returns when it is not something for json
-    def __init__(self, data, kind="text/plain; charset=utf-8", headers=None):
-        self.data, self.kind, self.headers = data, kind, headers or {}
+    def __init__(self, data=b"", kind="text/plain; charset=utf-8", headers=None, status=200):
+        self.data, self.kind, self.headers, self.status = data, kind, headers or {}, status
+
+
+class Redirect:
+    # sends the visitor to another address
+    def __init__(self, address):
+        self.address = address
+
+
+class Pass:
+    # hands on the answer of another server while it comes in. allowed() is called now and then, it raises
+    # LookupError when the visitor may not have it anymore
+    def __init__(self, response, kind="text/plain; charset=utf-8", cache="no-store", allowed=None):
+        self.response, self.kind, self.cache, self.allowed = response, kind, cache, allowed
 
 
 class Request:
     # path is what comes after /web/plugin/<id>/, body is None unless the page has sent something
-    def __init__(self, user, path, query, body=None, admin=False):
+    def __init__(self, user, path, query, body=None, admin=False, base="", span=""):
         self.user, self.path, self.query, self.body, self.admin = user, path, query, body, admin
+        # the address of the website as the visitor uses it, and which part of a file they want
+        self.base, self.span = base, span
 
 
 class Plugin:
     # what every plugin can do, plugin.py makes a class from this one
     paths = ()  # addresses on the website that only work while it is on
     beacons = ()  # what a page may still send to web() while it is being closed, others can fake these
+    opens_files = False  # whether links to converted files have to work without signing in
+    # only for plugins that come with the app. An address that ends with / is for everything below it
+    addresses = ()  # more of them that end up in web(), request.path is the whole address then
+    outside = ()  # addresses that visit() answers, anyone can open these
+    inside = ()  # the same, but only for programs on this pc
 
     def __init__(self, host, about, folder):
         self.host, self.about, self.folder = host, about, folder
@@ -129,6 +149,45 @@ class Plugin:
     def web(self, request):
         # answers ask('web/plugin/<id>/...') of page.js, only for people who are signed in
         raise LookupError("Not found")
+
+    def visit(self, request):
+        # answers the addresses in outside and inside. Nobody is signed in, so check who it is
+        raise LookupError("Not found")
+
+    def stream(self, wanted, name, viewer, user):
+        # answers links made with own_link(), returns a Reply. viewer is another one for every player
+        raise LookupError("Not found")
+
+    def opens_old_files(self):
+        # whether links to converted files work without a key, as in old versions
+        return False
+
+    # ---- things to fill in for plugins that bring videos or music of their own
+
+    def video(self, wanted, user):
+        # a Video or song this person may see, or None. See SharedFile in the Jellyfin plugin
+        return None
+
+    def shelves(self, user):
+        # videos for the lists of TV apps: [({"id", "name", "convert"}, items)]
+        return []
+
+    def has_music(self, user):
+        return False
+
+    # ---- things to fill in for plugins that sort the library
+
+    def shows_item(self, item):
+        # whether this one belongs on the website because of this plugin
+        return False
+
+    def mark(self, found):
+        # may change something in the items before they are shown, from [(item, path)]
+        pass
+
+    def learn(self, items):
+        # look something up about them, True when the library has to be read again
+        return False
 
     def app(self, do, data):
         # answers askPlugin(do, data) of app.js, in the app and for the admin
@@ -409,7 +468,11 @@ class Host:
         return next(f["default"] for f in fields if f["key"] == key)
 
     def value(self, name, key, otherwise):
-        return self.setting(name, key) if self.on(name) else otherwise
+        # another version of the plugin may not have this setting
+        try:
+            return self.setting(name, key) if self.on(name) else otherwise
+        except StopIteration:
+            return otherwise
 
     def tell(self, name, *args, everyone=False):
         # everyone means the ones that are off too
@@ -446,6 +509,20 @@ class Host:
         except Exception as error:
             log(f"The plugin {plugin.name} had a problem", "warning", f"{name}: {error}")
             return otherwise
+
+    def at(self, path, kind):
+        # which plugin answers this address, also when it is off
+        for entry in list(self.entries.values()):
+            for place in getattr(entry.plugin, kind, ()) if entry.bundled else ():
+                if path == place or place.endswith("/") and path.startswith(place):
+                    return entry
+        return None
+
+    def outside(self):
+        # for the web server. Of all that are loaded, so turning one on or off does not restart it
+        entries = [e for e in list(self.entries.values()) if e.bundled]
+        found = [p for e in entries for p in getattr(e.plugin, "outside", ())]
+        return [p + "*" if p.endswith("/") else p for p in found]
 
     def serves(self, uri):
         # files of a plugin that is off are not for anyone
@@ -592,7 +669,7 @@ class Host:
             ]
             found.append(
                 {
-                    **{k: about[k] for k in ("id", "name", "version", "author", "description")},
+                    **{k: about[k] for k in ("id", "name", "version", "author", "description", "app")},
                     "github": (
                         "https://" + re.sub(r"^https?://", "", about["github"]) if about["github"] else ""
                     ),

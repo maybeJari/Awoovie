@@ -975,6 +975,7 @@ input[type='range']::-moz-range-thumb {
 }
 .panel {
   position: absolute;
+  z-index: 1;
   right: 22px;
   bottom: 92px;
   width: min(330px, calc(100vw - 32px));
@@ -1429,6 +1430,36 @@ a.button:hover {
 .idle #skipintro {
   bottom: 44px;
 }
+#upnext {
+  position: absolute;
+  right: 26px;
+  bottom: 118px;
+  display: grid;
+  gap: 4px;
+  width: min(330px, calc(100vw - 32px));
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #1a1724f5;
+  box-shadow: 0 4px 18px #0008;
+}
+#upnextin {
+  color: var(--dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#upnext div {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+#upnextgo {
+  background: #f0edf8;
+  color: var(--ink);
+  font-weight: 650;
+}
+#upnextgo:hover {
+  background: #fff;
+}
 @media (max-width: 700px) {
   #strip {
     grid-auto-columns: 118px;
@@ -1440,7 +1471,8 @@ a.button:hover {
   #strip::-webkit-scrollbar {
     display: none;
   }
-  #skipintro {
+  #skipintro,
+  #upnext {
     right: 14px;
     bottom: calc(128px + env(safe-area-inset-bottom));
   }

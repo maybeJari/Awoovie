@@ -177,7 +177,15 @@ const about = (s) =>
         : ', No Sound in This Browser');
 function near(step) {
   const files = now.title.files.filter(
-    (f) => (f.season !== null || f.part) && (f.converted || f === now.file || (now.original && playable(f))),
+    (f) =>
+      (f.season !== null || f.part) && (f === now.file || f.converted || (playable(f) && !f.download)),
   );
-  return files[files.indexOf(now.file) + step];
+  // the same episode can be here twice
+  const same = (a, b) => a.episode !== null && a.season === b.season && a.episode === b.episode;
+  let at = files.indexOf(now.file) + step;
+  while (files[at] && same(files[at], now.file)) at += step;
+  const found = files[at];
+  return found && (files.find((f) => f.converted && same(f, found)) || found);
 }
+// the original only when it was chosen, not when there was nothing else
+const nearAddress = (f) => address(f, now.original && now.file.converted);

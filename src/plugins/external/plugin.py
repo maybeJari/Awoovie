@@ -1,6 +1,6 @@
 import http.client
 
-from core.pluginhost import Offline, Plugin
+from core.plugin_api import Offline, Plugin
 
 from . import sources
 

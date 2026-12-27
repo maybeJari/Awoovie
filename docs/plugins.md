@@ -55,7 +55,7 @@ You can have more Python files next to `plugin.py`. Get them with `from .other i
 | `author` | Needed when there is no `github` |
 | `github` | Where updates come from. Can point to a folder: `https://github.com/name/repo/tree/main/plugins/guestbook` |
 | `description` | One sentence for the Plugins tab |
-| `app` | The oldest version of Awoovie it works with |
+| `app` | The oldest version of Awoovie it works with, like `1.2.0`. The Plugins tab shows it, and an older app doesn't run the plugin. |
 | `tab` | Leave it out if you don't need a tab on the website. `place` is `main` (next to Movies) or `more`, a lower `order` comes first. |
 | `settings` | The app makes the form for these, under Settings on the Plugins tab |
 
@@ -87,7 +87,7 @@ Make one class from `Plugin`. Everything is optional, and
 [pluginhost.py](../src/core/pluginhost.py) has the full list.
 
 ```python
-from core.pluginhost import Plugin
+from core.plugin_api import Plugin
 
 
 class Guestbook(Plugin):
@@ -149,6 +149,21 @@ are signed in, and only while the plugin is on.
 
 ### What you can use
 
+From the app, only import from `core.plugin_api`. What is in there keeps working when the app is updated,
+everything else can change at any time. [plugin_api.py](../src/core/plugin_api.py) says what each one does:
+
+| | |
+| --- | --- |
+| `read_json(file, otherwise)`, `write_json(file, data)` | Your own files, for example `self.data / "messages.json"` |
+| `library_items()`, `shown(item)`, `path_of(item)` | The movies and episodes |
+| `run(args)`, `ffmpeg(args)`, `probe(path)` | Programs, without a window |
+| `app_setting(key)`, `account_names()` | Settings of the app, and who has an account |
+| `website_address()`, `share_address()`, `home_address()` | Where the website is |
+| `Reply`, `Redirect`, `Pass`, `Offline` | What `web()` can give back, or raise |
+
+Another plugin can be off or missing. Ask all of them at once with `self.host.ask("video", id, user)`, which
+gives the first answer or `None`.
+
 Only the standard library of Python, and it has to work on 3.9. The people who install your plugin run
 `Awoovie.exe` and can't add packages. You can put pure Python files in your folder.
 
@@ -162,6 +177,9 @@ Only the standard library of Python, and it has to work on 3.9. The people who i
 | `$('name')` | An element by its id, your own `page.html` first |
 | `store.get(key)`, `store.set(key, text)` | Saved in this browser, for this plugin only |
 | `keepChoice('name')` | A `<select>` that stays as it was the next time and draws the tab again |
+
+These also stay the same when the app is updated. Other names from the page can change, the full list is
+in [plugin_check.py](../src/plugin_check.py).
 
 Also from the page: `ask(address, options)`, `el(tag, properties, ...children)`, `draw()`, `toast(text)`,
 `filter` (the open tab), `field()`, `stackForm()`, `heading()`, `showSheet()`, `closeSheet()`, `fillGrid()`,

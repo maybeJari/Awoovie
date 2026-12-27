@@ -22,8 +22,8 @@ from video.library import (
     start_converting,
 )
 from website.places import Places
-from core.pluginhost import host
-from core.settings import DATA, LOGIN_PORT, SITE, config, log
+from core.pluginhost import Pass, host
+from core.settings import DATA, config, log
 from video.streams import Streams, spent
 from core.templates import control_page
 
@@ -70,6 +70,7 @@ def take_over(server):
         host.get("jellyfin").take_over(server)
 
 
+# the hosted website is a part of the app, so it knows these plugins by name
 hosting.shared, hosting.take_over = shared_jellyfins, take_over
 hosting.local = lambda: host.on("iptv").for_hosting() if host.on("iptv") else []
 hosting.invites = lambda: host.on("invites").invites.marks() if host.on("invites") else []
@@ -82,6 +83,41 @@ def live():
 
 streams = Streams(lambda: {**config, "max_streams": host.value("converter", "max_streams", 1)}, log)
 places = Places(DATA / "places.json")
+
+
+noticed = {}
+
+
+def watching(path):
+    # gets the next episodes ready
+    ahead = host.value("series", "convert_ahead", 0)
+    if not path or ahead <= 0 or time.time() - noticed.get(path, 0) < 300:
+        return
+    noticed[path] = time.time()
+    threading.Thread(target=convert_next, args=(path, streams.playing), daemon=True).start()
+
+
+def shared_video(wanted, user):
+    # one that a plugin brings along, like those in a Jellyfin. None if this person may not see it
+    return host.ask("video", wanted, user)
+
+
+def original(wanted, user):
+    # what has to be converted, a file or an address
+    shared = live() and shared_video(wanted, user)
+    path = shared.source if shared else origins.by_id(wanted, config["source_dir"]) if live() else ""
+    if not path:
+        raise LookupError("This file is not available")
+    return path
+
+
+def make_link(wanted, user, use):
+    # works without signing in. An mp4 that plays everywhere is sent as it is
+    shared = shared_video(wanted, user)
+    name = shared.name if shared else "index.m3u8"
+    if name == "index.m3u8" and (not shared or shared.order == ("host",)):
+        original(wanted, user)
+    return shared and shared.link() or links.stream(wanted, user, name, use)
 
 
 def nothing_to_do():
@@ -261,11 +297,6 @@ class WebActions:
             "plugins": host.statuses(user),
         }
 
-    @staticmethod
-    def _shared(wanted, user):
-        # a video in a jellyfin that is shared with this user
-        return jellyfin().find(wanted, user) if jellyfin() else None
-
     def places(self, user, sent=None):
         return places.of(user) if sent is None else places.merge(user, sent["places"])
 
@@ -276,20 +307,17 @@ class WebActions:
         request.admin = self.is_admin(request.user)
         return found.web(request)
 
-    def direct_link(self, url):
-        return library.with_key(url)
-
     def opened(self, uri):
         # caddy asks before it sends a video
         name = urllib.parse.unquote(uri.split("?")[0])
         if name.startswith("/original/"):
             parts = name[len("/original/") :].split("/")
-            self.watching(str(Path(config["source_dir"]).joinpath(*parts)))
+            watching(str(Path(config["source_dir"]).joinpath(*parts)))
         elif name.lower().endswith(".mp4"):
             if mark_opened(name[1:]):
                 # the website says itself who is watching, give it a moment to do so
                 threading.Timer(4, self._log_opened, [name[1:]]).start()
-            self.watching(origins.get(name[1:]))
+            watching(origins.get(name[1:]))
 
     def _log_opened(self, name):
         log(f"Opened {name}", "watch", simple=not viewers.has(name))
@@ -303,112 +331,39 @@ class WebActions:
             viewers.seen(user, viewer, found[1], data.get("state") == "stop", found[0])
         streams.stay(str(data.get("stream", "")))
 
-    noticed = {}
+    @staticmethod
+    def make_link(wanted, user, use):
+        return make_link(wanted, user, use)
 
-    def watching(self, path):
-        if (
-            not path
-            or host.value("series", "convert_ahead", 0) <= 0
-            or time.time() - self.noticed.get(path, 0) < 300
-        ):
-            return
-        self.noticed[path] = time.time()
-        threading.Thread(target=convert_next, args=(path, streams.playing), daemon=True).start()
+    def shared_file(self, wanted, user, what, span):
+        def find():
+            found = shared_video(wanted, user)
+            if not found:
+                raise LookupError("This file is not available")
+            return found
 
-    def jellyfin_file(self, wanted, user):
-        found = self._shared(wanted, user)
-        if not found:
-            raise LookupError("This file is not available")
-        return found
-
-    def jellyfin_song(self, wanted, user, what):
-        shared = jellyfin()
-        find = shared and (shared.find_song if what == "song" else shared.find_cover)
-        found = find(wanted, user) if find else None
-        if not found:
-            raise LookupError("This song is not available")
-        return found
-
-    def jellyfin_music(self, user):
-        return jellyfin().music(user) if jellyfin() else {"servers": [], "songs": []}
-
-    def jellyfin_open(self, found, what, span):
-        return host.get("jellyfin").open(found, what, span)
-
-    def jellyfin_inside(self, secret, code):
-        return jellyfin().by_internal(secret, code) if jellyfin() else None
-
-    def jellyfin_action(self, user, name, data):
-        jellyfins = jellyfin()
-        if not jellyfins:
-            raise ValueError("Jellyfin sharing is turned off")
-        if name == "add":
-            values = [str(data.get(k, "")) for k in ("address", "username", "password", "access", "people")]
-            links = (str(data.get("direct", "off")), str(data.get("convert", "host")))
-            jellyfins.add(user, *values, *links)
-            log(f"{user} added a Jellyfin", "people")
-        elif name == "share":
-            rule = (str(data.get(k, "")) for k in ("access", "people", "direct", "convert"))
-            jellyfins.share(user, data["id"], *rule, data.get("iptv") is not False)
-        elif name == "remove":
-            jellyfins.remove(user, data["id"])
-            log(f"{user} removed a Jellyfin", "people")
-        else:
-            raise ValueError("Unknown action")
-        return self.jellyfin(user)
-
-    def jellyfin_mark(self, user):
-        return jellyfin().mark(user) if jellyfin() else "off"
-
-    def jellyfin(self, user):
-        return jellyfin().catalogue(user) if jellyfin() else {"servers": [], "items": []}
-
-    def _original(self, wanted, user):
-        if live() and self._shared(wanted, user):
-            return f"http://127.0.0.1:{LOGIN_PORT}/jellyfin/{jellyfin().internal(wanted)}"
-        path = origins.by_id(wanted, config["source_dir"]) if live() else ""
-        if not path:
-            raise LookupError("This file is not available")
-        return path
+        answer = find().file(what, span)
+        if isinstance(answer, Pass):
+            answer.allowed = find
+        return answer
 
     def stream_details(self, wanted, user):
-        return streams.details(self._original(wanted, user))
-
-    def hosted_link(self, wanted, user):
-        found = self._shared(wanted, user)
-        if not found or found[0]["direct"] == "off":
-            return ""
-        direct = media.plays_directly(found[1])
-        if not direct and found[0]["direct"] != "all":
-            return ""
-        return hosting.play_link(found[0]["id"], wanted, user, "mp4" if direct else "m3u8")
-
-    def link_name(self, wanted, user):
-        if jellyfin() and jellyfin().find_song(wanted, user):
-            return "song"
-        # an mp4 that plays everywhere is sent as it is
-        found = self._shared(wanted, user)
-        if found and media.plays_directly(found[1]):
-            return "video.mp4"
-        if not found or found[0]["convert"] == "host":
-            self._original(wanted, user)
-        return "index.m3u8"
+        return streams.details(original(wanted, user))
 
     def has_room(self):
         return live() and streams.has_room()
 
     def _index(self, wanted, viewer, user, only, parts):
-        # the owner of a jellyfin chooses who converts, and who is tried first
-        found, jellyfins = self._shared(wanted, user), jellyfin()
-        order = jellyfins.converters[found[0]["convert"]] if found else ("host",)
+        # the owner of a shared video chooses who converts, and who is tried first
+        shared = shared_video(wanted, user)
+        order = shared.order if shared else ("host",)
         order = [w for w in order if only in ("", w) and (w != "host" or live())]
         for who in order:
             last = who == order[-1]
-            if who == "jellyfin" and (last or jellyfins.answers(found[0])):
-                log("Playing a Jellyfin video", "watch", "Converted by that Jellyfin", simple=not only)
-                return jellyfins.converting(found, parts)
+            if who != "host" and (last or shared.answers()):
+                return shared.playlist(parts, asked=bool(only))
             if who == "host":
-                path = self._original(wanted, user)
+                path = original(wanted, user)
                 if last or streams.has_room(path):
                     return streams.playlist(path, viewer)
         raise LookupError("Nobody can convert this")
@@ -417,12 +372,12 @@ class WebActions:
         # returns the content and its type, empty when the video has ended
         if name == "index.m3u8":
             return self._index(wanted, viewer, user, only, parts).encode(), "application/vnd.apple.mpegurl"
-        path = self._original(wanted, user)
+        path = original(wanted, user)
         if name == "stop":
             streams.stop(path, viewer)
             return b"ok", "text/plain"
         if not path.startswith("http://"):
-            self.watching(path)
+            watching(path)
         m = re.fullmatch(r"(init|\d{1,5})\.(m4s|ts)", name)
         if not m:
             raise LookupError("Not found")
@@ -432,13 +387,6 @@ class WebActions:
         if stream.failed:
             raise RuntimeError("The original could not be played")
         return data, "video/mp4" if m[2] == "m4s" else "video/mp2t"
-
-    def iptv_poster(self, name):
-        file = SITE / "posters" / name
-        return file.read_bytes() if re.fullmatch(r"[0-9a-f]{16}\.(jpg|png|webp)", name) else b""
-
-    def iptv(self, base, user, key):
-        return host.on("iptv").playlist(base, user, key)
 
     def invited(self, code):
         invites = host.on("invites")

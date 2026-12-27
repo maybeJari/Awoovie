@@ -3,8 +3,7 @@ import secrets
 import threading
 import time
 
-from video import media
-from video.posters import plain
+from core.plugin_api import plain, read_json, write_json
 
 MOST = 30  # waiting requests per account
 # only pictures from our own search, another address could be there to see who looks at it
@@ -17,11 +16,11 @@ class Wishes:
     # movies and series people would like to have here
     def __init__(self, file, here):
         self.file, self.here, self.lock = file, here, threading.Lock()
-        self.items = media.read_json(file, [])
+        self.items = read_json(file, [])
 
     def _save(self, items):
         self.items = items
-        media.write_json(self.file, items)
+        write_json(self.file, items)
 
     @staticmethod
     def _same(wish, title, year, kind):

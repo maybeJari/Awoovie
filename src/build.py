@@ -11,6 +11,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+from plugin_check import check
 from version import VERSION
 
 APP_URL = "http://127.0.0.1:8765/"
@@ -228,6 +229,9 @@ def tidy():
 
 
 def main():
+    problems = check()
+    if problems:
+        sys.exit("The plugins do not fit the app anymore:\n" + "\n".join(problems))
     status = ask_app()
     if status:
         confirm_close(status)

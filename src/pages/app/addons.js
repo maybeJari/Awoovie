@@ -60,7 +60,8 @@ function pluginCard(p) {
   };
   if (!details.hidden) fillDetails(details, p);
   const about = [`Version ${p.version}`, p.author && `by ${p.author}`].filter(Boolean).join(' ');
-  const line = el('small', { className: 'dim' }, about);
+  const needs = p.app ? `Awoovie ${p.app} or Newer` : 'Lowest App Version Not Given';
+  const line = el('small', { className: 'dim' }, `${about} · ${needs}`);
   if (p.github)
     line.append(
       ' · ',

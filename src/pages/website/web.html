@@ -239,7 +239,15 @@
               <option value="2">2x</option>
             </select></label
           >
+          <label>Autoplay Next Episode<input type="checkbox" id="autoplay" role="switch" /></label>
           <input type="file" id="subfile" accept=".srt,.vtt" hidden />
+        </div>
+        <div id="upnext" hidden>
+          <span id="upnextin"></span>
+          <b id="upnexttitle"></b>
+          <div>
+            <button id="upnextgo">Play Now</button><button id="upnextstop">Cancel</button>
+          </div>
         </div>
         <button id="skipintro" title="Skip Intro (S)" hidden>Skip Intro</button>
         <div class="chrome bottom">

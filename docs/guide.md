@@ -219,6 +219,19 @@ people who are still loading. Films from the External tab can't be watched toget
 The plus button on the web page asks for a movie or series. Approve or decline it on
 the Requests tab. It is marked as here by itself when the title is in your library.
 
+## Autoplay
+
+When an episode ends, the next one starts after a few seconds, also when it isn't converted yet. Press Cancel
+to stop it once, or turn off "Autoplay Next Episode" in the playback settings of the player. That is kept on
+each device. In a watch party the next one starts right away for everyone.
+
+For VRChat, open a series and turn on "Autoplay Next Episode in VRChat". "Copy VRChat Link" on any of its
+episodes then gives one link that plays that episode and up to 11 after it, as one long video. The switch is
+kept for each series on each device, and links copied before stay as they were. These links need an AVPro
+player and work for 7 days. This PC converts all of the episodes while they play, also the ones that are
+converted already, so "Convert Originals While They Play" has to be on in the settings of Online Converter.
+New episodes are only in it when the link is loaded again.
+
 ## Skip Intro
 
 The app listens to the first 10 minutes of each episode while nothing else is running,

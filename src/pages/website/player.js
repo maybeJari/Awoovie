@@ -187,6 +187,7 @@ setInterval(() => {
 }, 20000);
 addEventListener('pagehide', () => report('stop'));
 function playerStop() {
+  hideUpNext();
   save();
   sendPlaces();
   report('stop');
@@ -392,8 +393,37 @@ video.textTracks.onchange = () => {
 };
 video.onended = () => {
   save();
-  const n = now && (now.file.season !== null || now.file.part) && near(1);
-  if (n) location.replace('#' + address(n, now.original));
+  const n = now && $('autoplay').checked && (now.file.season !== null || now.file.part) && near(1);
+  if (!n) return;
+  // a watch party goes on together
+  if (party.room) return location.replace('#' + nearAddress(n));
+  let left = 8;
+  const count = () => {
+    $('upnextin').textContent = `Up Next in ${left}`;
+    if (left-- <= 0) playNear(1);
+  };
+  $('upnexttitle').textContent = [now.title.title, episode(n)].filter(Boolean).join(' · ');
+  $('upnext').hidden = false;
+  $('upnextgo').focus({ focusVisible: false });
+  count();
+  upNextTimer = setInterval(count, 1000);
+};
+let upNextTimer;
+function hideUpNext() {
+  clearInterval(upNextTimer);
+  $('upnext').hidden = true;
+}
+$('upnextgo').onclick = () => playNear(1);
+$('upnextstop').onclick = () => {
+  hideUpNext();
+  $('toggle').focus({ focusVisible: false });
+};
+// also when someone goes back in this one
+for (const name of ['play', 'seeking', 'emptied']) video.addEventListener(name, hideUpNext);
+$('autoplay').checked = store.get('autoplay') !== 'no';
+$('autoplay').onchange = () => {
+  store.set('autoplay', $('autoplay').checked ? 'yes' : 'no');
+  if (!$('autoplay').checked) hideUpNext();
 };
 let retries = 0;
 video.onplaying = () => {
@@ -421,7 +451,8 @@ video.onerror = () => {
 };
 function playNear(step) {
   const file = near(step);
-  if (file) location.replace('#' + address(file, now.original));
+  hideUpNext();
+  if (file) location.replace('#' + nearAddress(file));
 }
 $('prev').onclick = () => playNear(-1);
 $('next').onclick = () => playNear(1);

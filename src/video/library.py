@@ -113,8 +113,7 @@ def for_website(item):
 
 def shown(item):
     # the plugins for movies, series and anime decide what people see
-    kind = "movies" if item["season"] is None else "series"
-    return bool(item["anime"] or host.on(kind))
+    return bool(host.ask("shows_item", item))
 
 
 def refresh():
@@ -127,12 +126,14 @@ def refresh():
         pending = media.pending_items(config, sources, items, posters, origins)
         paths = {media.file_id(f["path"]): f["path"] for f in sources}
         files = media.media_files(config["media_dir"])
-        anime, find_intros = host.on("anime"), host.value("series", "find_intros", False)
+        find_intros, found = host.value("series", "find_intros", False), []
         for item in items + pending:
             path = origins.get(item["file"]) if item["converted"] else paths[item["url"]]
-            item["anime"] = bool(anime and anime.check(item["key"], path, config["source_dir"]))
+            item["anime"] = False
+            found.append((item, path))
             if item["episode"] is not None and find_intros:
                 item["intro"] = intros.of(path, str(files.get(item["file"], "")))
+        host.tell("mark", found)
         listed = items + (pending if config["show_pending"] else [])
         public = [for_website(i) for i in listed if shown(i)]
         text = json.dumps(public)
@@ -211,7 +212,7 @@ def details():
             posters.shrink_old()
             posters.fetch_missing(items + pending)
             refresh()
-            while (anime := host.on("anime")) and anime.find_missing(items + pending) and not lookup.is_set():
+            while host.ask("learn", items + pending) and not lookup.is_set():
                 refresh()
         except Exception as error:
             log("Could not read file details", "warning", error, simple=False)

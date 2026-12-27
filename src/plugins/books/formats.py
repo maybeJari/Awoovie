@@ -11,7 +11,7 @@ import zipfile
 from functools import lru_cache
 from pathlib import Path
 
-from video import media
+from core.plugin_api import run
 
 PICTURES = {
     ".jpg": "image/jpeg",
@@ -92,7 +92,7 @@ class Rar:
         self.names = self._run("-tf", path).decode("utf-8", "replace").splitlines()
 
     def _run(self, *args):
-        r = media.run([self.tar, *args])
+        r = run([self.tar, *args])
         if r.returncode:
             raise Unreadable("This .cbr could not be opened")
         return r.stdout

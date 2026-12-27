@@ -12,14 +12,13 @@ from http.server import BaseHTTPRequestHandler
 
 from website import hosting
 from video import media
-from core.pluginhost import Offline, Reply, Request, host
+from core.pluginhost import Offline, Pass, Redirect, Reply, Request, host
 from website.services import front, website
 from core.settings import PUBLIC_FILES, RESOURCES, config
 from video.streams import Busy, Moved
 from core.templates import login_page, signup_page, web_manifest
 
 COOKIE = "ms_session"
-IPTV = ("/iptv/", "/movie/", "/series/", "/get.php", "/player_api.php", "/xmltv.php")
 MAX_FAILS, BLOCK_SECONDS = 5, 15 * 60
 
 
@@ -182,21 +181,24 @@ class Links:
         return f"{url}?key={until}.{self._sign(urllib.parse.unquote(url), user, until)}.{self._tag(user)}"
 
     def stream(self, wanted, user, name="index.m3u8", use="stream"):
-        # for one file only, so it can be shared without giving away the rest. Ones for vrchat and iptv
-        # stop when that plugin is turned off
+        # for one file only, so it can be shared without giving away the rest. Ones for a plugin stop when
+        # it is turned off
         until = int(time.time()) + self.DAYS * 86400
         path = f"/{use}/{wanted}"
         return f"/stream/{until}.{self._sign(path, user, until)}.{self._tag(user)}/{wanted}/{name}"
 
     def stream_user(self, key, wanted):
-        # who made this link, empty when it is not valid
+        # who made this link and which plugin answers it, if that is not the app itself
         m = re.fullmatch(r"(\d{1,12})\.([0-9a-f]{64})\.([\w.-]+)", key)
         user = self._user_of(m[3]) if m else ""
         if not m or int(m[1]) < time.time() or not self.password_mark(user):
-            return ""
-        uses = ["stream", *(name for name in ("vrchat", "iptv") if host.on(name))]
-        right = [hmac.compare_digest(self._sign(f"/{u}/{wanted}", user, int(m[1])), m[2]) for u in uses]
-        return user if any(right) else ""
+            return "", ""
+        running = [p.id for p in host.running()]
+        uses = {"stream": "", **{name: "" for name in running}, **{f"{name}/own": name for name in running}}
+        for use, plugin in uses.items():
+            if hmac.compare_digest(self._sign(f"/{use}/{wanted}", user, int(m[1])), m[2]):
+                return user, plugin
+        return "", ""
 
     def iptv_key(self, user):
         return self._sign("iptv", user, 0)[:24]
@@ -305,17 +307,24 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
             if path == "/stream/ready":
                 return self._reply(204 if actions.has_room() else 503)
             m = re.fullmatch(r"/stream/([\w.-]+)/([0-9a-f]{16})/([\w.]+)", path)
-            user = m and (links.stream_user(m[1], m[2]) or hosting.stream_user(m[1], m[2]))
+            user, plugin = links.stream_user(m[1], m[2]) if m else ("", "")
+            if m and not user:
+                user = hosting.stream_user(m[1], m[2])
             if not user:
                 return self._data(b"", "text/plain", 403)
-            if m[3] in ("video.mp4", "song") or m[3].endswith(".srt"):
+            if not plugin and (m[3] in ("video.mp4", "song") or m[3].endswith(".srt")):
                 what = {"video.mp4": "file", "song": "song"}.get(m[3]) or m[3][:-4]
-                return self._jellyfin(m[2], user, what)
+                try:
+                    return self._answer(actions.shared_file(m[2], user, what, self.headers.get("Range", "")))
+                except LookupError:
+                    return self._data(b"", "text/plain", 404)
             query = self._query()
             viewer = query.get("v", "")
             if not re.fullmatch(r"[\w-]{1,40}", viewer):
                 viewer = secrets.token_hex(6)
             try:
+                if plugin:
+                    return self._answer(host.on(plugin).stream(m[2], m[3], viewer, user))
                 data, kind = actions.stream(
                     m[2], m[3], viewer, user, query.get("only", ""), query.get("parts", "")
                 )
@@ -330,43 +339,23 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
                 return self._data(b"", "text/plain", 500)
             self._data(data, kind, 200 if data else 404)
 
-        def _jellyfin(self, wanted, user, what):
-            def find():
-                if what in ("song", "cover"):
-                    return actions.jellyfin_song(wanted, user, what)
-                return actions.jellyfin_file(wanted, user)
-
-            try:
-                return self._pass_on(find(), "poster" if what == "cover" else what, find)
-            except LookupError:
-                return self._data(b"", "text/plain", 404)
-
-        def _pass_on(self, found, what, allowed=None):
-            # hands a file from someone's jellyfin to the viewer
-            if what not in ("file", "poster", "song") and not re.fullmatch(r"\d{1,4}", what):
-                return self._data(b"", "text/plain", 404)
-            try:
-                response = actions.jellyfin_open(found, what, self.headers.get("Range", ""))
-            except (OSError, ValueError, Offline):
-                return self._data(b"", "text/plain", 502)
-            with response:
+        def _pass_on(self, found):
+            # hands a file from another server to the visitor
+            with found.response as response:
                 if response.status not in (200, 206, 416):
                     return self._data(b"", "text/plain", 404)
                 self.send_response(response.status)
-                kinds = {"file": "video/mp4", "poster": "image/jpeg", "song": "audio/mpeg"}
-                kind = kinds.get(what, "text/plain; charset=utf-8")
+                kind = found.kind
                 # a type with +xml, like svg, could run scripts here
                 sent = response.getheader("Content-Type", "").split(";")[0].strip().lower()
-                if what in kinds and re.fullmatch(r"(video|audio|image)/[a-z0-9.-]+", sent):
+                if not kind.startswith("text/") and re.fullmatch(r"(video|audio|image)/[a-z0-9.-]+", sent):
                     kind = sent
                 self.send_header("Content-Type", kind)
                 self.send_header("X-Content-Type-Options", "nosniff")
                 for name in ("Content-Length", "Content-Range", "Accept-Ranges"):
                     if response.getheader(name):
                         self.send_header(name, response.getheader(name))
-                self.send_header(
-                    "Cache-Control", "private, max-age=86400" if what == "poster" else "no-store"
-                )
+                self.send_header("Cache-Control", found.cache)
                 self.end_headers()
                 self.close_connection = True
                 if self.command == "HEAD":
@@ -375,52 +364,47 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
                 try:
                     while chunk := response.read(65536):
                         self.wfile.write(chunk)
-                        if allowed and time.time() - looked > 5:
+                        if found.allowed and time.time() - looked > 5:
                             looked = time.time()
-                            allowed()
+                            found.allowed()
                 except (OSError, http.client.HTTPException):
                     pass  # the viewer left or their server stopped
                 except LookupError:
                     pass  # the owner took it away
 
-        def _iptv(self, path, query):
-            if not host.on("iptv"):
+        def _answer(self, found):
+            # what a plugin gave back
+            if isinstance(found, Pass):
+                return self._pass_on(found)
+            if isinstance(found, Redirect):
+                return self._reply(302, location=urllib.parse.urljoin(self._base(), found.address))
+            if not isinstance(found, Reply):
+                return self._json(200, {} if found is None else found)
+            headers = {"Content-Type": found.kind, "Cache-Control": "no-store", **found.headers}
+            self.send_response(found.status)
+            if found.status != 204:
+                self.send_header("Content-Length", str(len(found.data)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for name, value in headers.items():
+                self.send_header(name, value)
+            self.end_headers()
+            if self.command != "HEAD":
+                for start in range(0, len(found.data), 65536):
+                    self.wfile.write(found.data[start : start + 65536])
+
+        def _visit(self, entry, path, query):
+            # for apps that can't sign in, the plugin checks who it is
+            if not host.on(entry.id):
                 return self._data(b"", "text/plain", 404)
-            m = re.fullmatch(r"/(iptv|movie|series)/([\w.-]+)/(\w+)/([\w./-]+)", path)
-            user, key = m.group(2, 3) if m else (query.get("username", ""), query.get("password", ""))
-            user = user.lower()
-            if not links.iptv_valid(user, key):
-                if path == "/player_api.php":
-                    return self._json(200, {"user_info": {"auth": 0}})
-                return self._data(b"", "text/plain", 403)
-            poster = re.fullmatch(r"jellyfin/([0-9a-f]{16})\.jpg", m[4]) if m and m[1] == "iptv" else None
-            if poster:
-                return self._jellyfin(poster[1], user, "poster")
-            if m and m[1] == "iptv" and m[4].startswith("posters/"):
-                try:
-                    image = actions.iptv_poster(m[4][8:])
-                except OSError:
-                    image = b""
-                return self._file(image, "image/jpeg") if image else self._data(b"", "text/plain", 404)
-            playlist = actions.iptv(self._base(), user, key)
-            if path == "/get.php" or m and m[4] == "list.m3u":
-                return self._data(playlist.m3u().encode(), "audio/x-mpegurl; charset=utf-8")
-            if path == "/player_api.php":
-                return self._json(200, playlist.answer(query))
-            if path == "/xmltv.php":
-                return self._data(b'<?xml version="1.0" encoding="utf-8"?><tv></tv>', "application/xml")
-            wanted = m[4].split(".")[0] if m else ""
-            item = playlist.find(int(wanted)) if wanted.isdigit() else None
-            if not item:
+            request = Request("", path, query, base=self._base(), span=self.headers.get("Range", ""))
+            try:
+                found = host.on(entry.id).visit(request)
+            except LookupError:
                 return self._data(b"", "text/plain", 404)
-            if item["converted"]:
-                url = "/" + actions.direct_link(item["url"])
-            elif item.get("server"):
-                name = actions.link_name(item["url"], user)
-                url = actions.hosted_link(item["url"], user) or links.stream(item["url"], user, name, "iptv")
-            else:
-                url = links.stream(item["source"]["id"], user, use="iptv")
-            self._reply(302, location=urllib.parse.urljoin(self._base(), url))
+            except Exception as error:
+                log(f"The plugin {entry.id} had a problem", "warning", f"{type(error).__name__}: {error}")
+                return self._data(b"", "text/plain", 500)
+            self._answer(found)
 
         def _query(self):
             text = self.path.partition("?")[2]
@@ -468,18 +452,6 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
                 return self._json(400, {"error": "Bad request"})
             (actions.convert if self.path == "/web/convert" else actions.cancel)(user, ids)
             self._json(200, actions.status(user))
-
-        def _jellyfin_action(self, body):
-            user = sessions.user(self._token())
-            if not user or self.headers.get("X-Media") != "1":
-                return self._json(401, {"error": "Sign in again"})
-            try:
-                name = self.path[len("/web/jellyfin/") :]
-                return self._json(200, actions.jellyfin_action(user, name, json.loads(body)))
-            except (Offline, ValueError) as error:
-                return self._json(400, {"error": str(error)})
-            except (OSError, KeyError, TypeError, http.client.HTTPException):
-                return self._json(400, {"error": "Could not connect to this Jellyfin"})
 
         def _new_password(self, body):
             user = sessions.user(self._token())
@@ -595,17 +567,23 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
                 done = False
             self._reply(204 if done else 409)
 
-        def _plugin(self, body=None):
-            # /web/plugin/<id>/..., what comes after it is up to the plugin
+        def _plugin(self, body=None, entry=None):
+            # /web/plugin/<id>/..., what comes after it is up to the plugin. Or one of its own addresses
             user = sessions.user(self._token())
-            name, _, path = self.path.partition("?")[0][len("/web/plugin/") :].partition("/")
+            path = self.path.partition("?")[0]
+            if entry:
+                name = entry.id
+            else:
+                name, _, path = path[len("/web/plugin/") :].partition("/")
             # a page that is being closed can only send the simplest kind of request
             simple = host.on(name) and path.rpartition("/")[2] in host.on(name).beacons
             if not user or body is not None and self.headers.get("X-Media") != "1" and not simple:
                 return self._json(401, {"error": "Sign in again"})
             try:
                 data = None if body is None else json.loads(body or b"{}")
-                found = actions.plugin(name, Request(user, urllib.parse.unquote(path), self._query(), data))
+                request = Request(user, urllib.parse.unquote(path), self._query(), data)
+                request.base, request.span = self._base(), self.headers.get("Range", "")
+                found = actions.plugin(name, request)
             except LookupError as error:
                 return self._json(404, {"error": str(error)})
             except ValueError as error:
@@ -615,33 +593,20 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
             except Exception as error:
                 log(f"The plugin {name} had a problem", "warning", f"{type(error).__name__}: {error}")
                 return self._json(500, {"error": "That did not work. Try again."})
-            if not isinstance(found, Reply):
-                return self._json(200, {} if found is None else found)
-            headers = {"Content-Type": found.kind, "Cache-Control": "no-store", **found.headers}
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(found.data)))
-            self.send_header("X-Content-Type-Options", "nosniff")
-            for name, value in headers.items():
-                self.send_header(name, value)
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(found.data)
+            self._answer(found)
 
         def do_GET(self):
             path = self.path.split("?")[0]
             if path.startswith("/stream/"):
                 return self._stream(path)
-            inside = re.fullmatch(r"/jellyfin/([\w-]+)/([0-9a-f]{16})", path)
-            if inside:
-                found = actions.jellyfin_inside(*inside.groups())
-                return self._pass_on(found, "file") if found else self._data(b"", "text/plain", 404)
-            if path.startswith(IPTV):
-                return self._iptv(path, self._query())
+            entry = host.at(path, "outside") or host.at(path, "inside")
+            if entry:
+                return self._visit(entry, path, self._query())
             signed_in = sessions.valid(self._token())
             if path == "/auth/opened":
                 uri = self.headers.get("X-Forwarded-Uri", "")
-                old = host.value("vrchat", "open_links", False)
-                outside = host.on("vrchat") or host.on("iptv")
+                old = host.ask("opens_old_files")
+                outside = any(p.opens_files for p in host.running())
                 if not (signed_in or old or outside and links.file_valid(uri)):
                     return self._reply(403)
                 actions.opened(uri)
@@ -675,34 +640,20 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
                 return self._plugin()
             if path == "/web/places":
                 return self._own()
-            if path.startswith("/web/jellyfin"):
-                if not signed_in:
-                    return self._json(401, {"error": "Sign in again"})
-                user = sessions.user(self._token())
-                m = re.fullmatch(
-                    r"/web/jellyfin/(file|poster|sub|song|cover)/([0-9a-f]{16})(?:/(\d+))?", path
-                )
-                if m:
-                    return self._jellyfin(m[2], user, m[3] or m[1])
-                songs = path == "/web/jellyfin/music"
-                mark = actions.jellyfin_mark(user)
-                if self._query().get("have") == mark:
-                    return self._reply(204)
-                found = actions.jellyfin_music(user) if songs else actions.jellyfin(user)
-                return self._json(200, {**found, "mark": mark})
+            if host.at(path, "addresses"):
+                return self._plugin(entry=host.at(path, "addresses"))
             if path == "/web/link/stream":
                 if not signed_in:
                     return self._json(401, {"error": "Sign in again"})
                 wanted, user = self._query().get("id", ""), sessions.user(self._token())
-                vrchat = self._query().get("for") == "vrchat"
-                if vrchat and not host.on("vrchat"):
-                    return self._json(404, {"error": "VRChat links are turned off"})
+                # for a plugin, so the link stops when that is turned off
+                use = self._query().get("for", "")
+                if use in host.entries and not host.on(use):
+                    return self._json(404, {"error": "These links are turned off"})
                 try:
-                    name = actions.link_name(wanted, user)
+                    url = actions.make_link(wanted, user, use if use in host.entries else "stream")
                 except LookupError as error:
                     return self._json(404, {"error": str(error)})
-                use = "vrchat" if vrchat else "stream"
-                url = actions.hosted_link(wanted, user) or links.stream(wanted, user, name, use)
                 return self._json(200, {"url": url})
             if path == "/web/stream":
                 if not signed_in:
@@ -743,10 +694,9 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
             body = self.rfile.read(int(length))
             if self.path.startswith("/admin/api/"):
                 return self._admin_action(body)
-            if self.path.startswith("/web/jellyfin/"):
-                return self._jellyfin_action(body)
-            if self.path.startswith("/web/plugin/"):
-                return self._plugin(body)
+            path = self.path.split("?")[0]
+            if path.startswith("/web/plugin/") or host.at(path, "addresses"):
+                return self._plugin(body, host.at(path, "addresses"))
             if self.path == "/web/places":
                 return self._own(body)
             if self.path == "/web/password":
@@ -758,9 +708,9 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
             form = urllib.parse.parse_qs(body.decode("utf-8", "replace"))
             if self.path.startswith("/stream/"):
                 return self._stream(self.path.split("?")[0])
-            if self.path.split("?")[0] in ("/player_api.php", "/get.php"):
+            if host.at(path, "outside"):
                 sent = {k: v[0] for k, v in form.items()}
-                return self._iptv(self.path.split("?")[0], {**self._query(), **sent})
+                return self._visit(host.at(path, "outside"), path, {**self._query(), **sent})
             if self.path == "/logout":
                 sessions.remove(self._token())
                 return self._reply(303, location="/login", cookie="; Max-Age=0")

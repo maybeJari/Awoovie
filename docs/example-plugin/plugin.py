@@ -1,7 +1,7 @@
 import json
 import threading
 
-from core.pluginhost import Plugin
+from core.plugin_api import Plugin
 
 
 class Guestbook(Plugin):

@@ -6,10 +6,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from video import media
-from video.library import posters
-from core.pluginhost import Plugin
-from core.settings import DATA
+from core.plugin_api import DATA, Plugin, app_setting, posters, read_json, refresh_library, write_json
 
 ANILIST = """
 query ($search: String) {
@@ -35,12 +32,12 @@ class Anime(Plugin):
     # tells anime from other films and series: what the owner said, the folder it is in, or a lookup
     def setup(self):
         self.file, self.posters = DATA / "anime.json", posters
-        saved = media.read_json(self.file, {})
+        saved = read_json(self.file, {})
         self.chosen, self.found = saved.get("chosen", {}), saved.get("found", {})
         self.lock, self.later = threading.Lock(), {}
 
     def _save(self):
-        media.write_json(self.file, {"chosen": self.chosen, "found": self.found})
+        write_json(self.file, {"chosen": self.chosen, "found": self.found})
 
     def choose(self, key, answer):
         # None goes back to finding it out
@@ -49,6 +46,27 @@ class Anime(Plugin):
             if answer is not None:
                 self.chosen[key] = bool(answer)
             self._save()
+
+    def choice(self, key):
+        return self.chosen.get(key)
+
+    def app(self, do, data):
+        if do != "choose":
+            raise ValueError("Unknown action")
+        # true, false, or null to find it out again
+        self.choose(str(data["key"]), data["anime"])
+        refresh_library()
+
+    def shows_item(self, item):
+        return item["anime"]
+
+    def mark(self, found):
+        root = app_setting("source_dir")
+        for item, path in found:
+            item["anime"] = bool(self.check(item["key"], path, root))
+
+    def learn(self, items):
+        return self.find_missing(items)
 
     def check(self, key, path, root):
         if key in self.chosen:

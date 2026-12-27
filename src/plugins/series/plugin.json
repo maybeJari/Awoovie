@@ -1,10 +1,11 @@
 {
   "id": "series",
   "name": "Series",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "Awoovie",
   "description": "Your own series on the website and in TV apps, with a Skip Intro button.",
   "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/series",
+  "app": "1.2.0",
   "tab": {
     "place": "main",
     "order": 20

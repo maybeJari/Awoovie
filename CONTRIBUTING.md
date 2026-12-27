@@ -22,6 +22,7 @@ something that doesn't fit.
    Something new that not everyone needs is best as a [plugin](docs/plugins.md). You can also share one from
    your own repository, without a pull request here.
 3. Make your change and try it. If it changes a page, look at it on a small screen too.
+   Then run `python src/plugin_check.py`. It says so when a plugin would stop working because of it.
 4. Update the [guide](docs/guide.md) if something works differently now.
 5. Open a pull request that says what changed, why, and how you tried it.
 

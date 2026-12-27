@@ -6,9 +6,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from video import media
-from core.pluginhost import Plugin
-from core.settings import DATA, SITE, config
+from core.plugin_api import DATA, SITE, Plugin, ffmpeg, file_id, probe, read_json, write_json
 
 # what browsers can play as it is
 TYPES = (".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wav")
@@ -41,7 +39,7 @@ class Music(Plugin):
         self.file, self.list_file = DATA / "music.json", SITE / "music.json"
         self.covers = SITE / "covers"
         self.covers.mkdir(exist_ok=True)
-        self.known = media.read_json(self.file, {})
+        self.known = read_json(self.file, {})
         self.songs, self.text = [], ""
         self.failed = {}  # song: its stamp, and when to try again
 
@@ -50,8 +48,7 @@ class Music(Plugin):
 
     def tab(self, user):
         # people can share the music of their Jellyfin without a folder here
-        jellyfin = self.host.on("jellyfin")
-        return bool(self.setting("folder") or jellyfin and jellyfin.has_music(user))
+        return bool(self.setting("folder") or self.host.ask("has_music", user))
 
     def routes(self):
         return [{"at": "music", "folder": self.setting("folder"), "types": TYPES}]
@@ -77,7 +74,7 @@ class Music(Plugin):
             if read:
                 found += len(read)
                 self.known = {**self.known, **read}
-                media.write_json(self.file, self.known)
+                write_json(self.file, self.known)
                 self._publish(files, root)
         if found:
             self.log(f"Found {found} new song(s)", "done")
@@ -86,7 +83,7 @@ class Music(Plugin):
         gone = [p for p in self.known if p not in files] if files or not root else []
         if gone:
             self.known = {p: t for p, t in self.known.items() if p in files}
-            media.write_json(self.file, self.known)
+            write_json(self.file, self.known)
         if self._make_covers():
             self._publish(files, root)
 
@@ -114,7 +111,7 @@ class Music(Plugin):
 
     def _tags(self, path):
         try:
-            found = media.probe(dict(config), path)
+            found = probe(path)
         except (OSError, RuntimeError, ValueError) as error:
             return error
         audio = next((s for s in found["streams"] if s["codec_type"] == "audio"), {})
@@ -140,10 +137,10 @@ class Music(Plugin):
             song = {"band": "", "year": 0, "length": 0, "picture": False, **from_names(path, root), **known}
             song["band"] = song["band"] or song["artist"] or "Unknown Artist"
             song["album"] = song["album"] or "Unknown Album"
-            song["cover"] = media.file_id(f"{song['band']}|{song['album']}".lower())
+            song["cover"] = file_id(f"{song['band']}|{song['album']}".lower())
             parts = path[len(start) :].split(os.sep)
             song.update(
-                id=media.file_id(path),
+                id=file_id(path),
                 url="music/" + "/".join(urllib.parse.quote(p) for p in parts),
                 added=stamp[1],
                 path=path,
@@ -160,7 +157,7 @@ class Music(Plugin):
         ]
         text = json.dumps(public)
         if text != self.text:
-            media.write_json(self.list_file, public)
+            write_json(self.list_file, public)
             self.text = text
 
     def _make_covers(self):
@@ -192,7 +189,7 @@ class Music(Plugin):
     def _shrink(self, source, target):
         args = ["-y", "-nostdin", "-loglevel", "error", "-i", source, "-map", "0:v:0", "-frames:v", "1"]
         size = ["-vf", "scale='min(420,iw)':-2", "-q:v", "4", str(target)]
-        return not media.run([config["ffmpeg"], *args, *size]).returncode and target.exists()
+        return not ffmpeg([*args, *size]).returncode and target.exists()
 
     def name_of(self, wanted):
         song = next((s for s in self.songs if s["id"] == wanted), None)

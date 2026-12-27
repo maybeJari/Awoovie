@@ -4,6 +4,7 @@ import struct
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from video import media
 from video.converter import GPU_ENCODERS, find_gpu, wanted_audio
@@ -13,6 +14,7 @@ AHEAD, KEEP = 8, 20  # pieces to make in advance, and to keep in memory
 IDLE = 60  # a stream nobody asks anything from ends after this
 MAX_MBPS = 8
 TS_VIDEO, TS_TABLES = 0x100, (0, 0x1000)
+NOTHING = b"\x47\x1f\xff\x10" + b"\xff" * 184  # a ts packet that players ignore
 CONTAINERS = (b"moov", b"trak", b"mdia", b"moof", b"traf")
 
 
@@ -98,7 +100,7 @@ def spent(since):
 
 
 def title(path):
-    return "a Jellyfin video" if path.startswith("http://") else os.path.basename(path)
+    return "a shared video" if path.startswith("http://") else os.path.basename(path)
 
 
 class Stream:
@@ -315,11 +317,30 @@ class Streams:
         return {"duration": length(info), "seconds": SECONDS, "audio": audio}
 
     def playlist(self, path, viewer):
-        total = length(self.info(path))
+        return self._playlist([(length(self.info(path)), "")], viewer)
+
+    def playlist_of(self, files, viewer):
+        # several videos after each other, from (path, what their pieces start with)
+        def measure(file):
+            try:
+                # a tiny last piece may have no picture in it, players would stop there
+                return max(1, length(self.info(file[0])) - 0.5), file[1]
+            except (OSError, RuntimeError, ValueError) as error:
+                self.log(f"Left out {title(file[0])}", "warning", error)
+
+        with ThreadPoolExecutor(4) as pool:
+            found = [f for f in pool.map(measure, files) if f]
+        if not found:
+            raise RuntimeError("None of these files can be played")
+        return self._playlist(found, viewer)
+
+    def _playlist(self, videos, viewer):
         lines = ["#EXTM3U", "#EXT-X-VERSION:6", f"#EXT-X-TARGETDURATION:{SECONDS + 1}"]
         lines += ["#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-INDEPENDENT-SEGMENTS"]
-        for n in range(math.ceil(total / SECONDS)):
-            lines += [f"#EXTINF:{min(SECONDS, total - n * SECONDS):.3f},", f"{n}.ts?v={viewer}"]
+        for i, (total, start) in enumerate(videos):
+            lines += ["#EXT-X-DISCONTINUITY"] if i else []
+            for n in range(math.ceil(total / SECONDS)):
+                lines += [f"#EXTINF:{min(SECONDS, total - n * SECONDS):.3f},", f"{start}{n}.ts?v={viewer}"]
         return "\n".join(lines + ["#EXT-X-ENDLIST", ""])
 
     def _encoder(self, cfg):
@@ -343,6 +364,10 @@ class Streams:
             if mine and stream is not mine:
                 self._leave(mine, viewer)
             if not stream:
+                # someone who went on to the next video doesn't need the one before
+                for old in [s for s in self.items if s.path != path and viewer in s.viewers]:
+                    if time.time() - old.used > 3:
+                        self._leave(old, viewer)
                 self._make_room(max(1, int(cfg["max_streams"])))
                 stream = Stream(cfg, path, kind, info, gpu, self.log)
                 self.items.append(stream)

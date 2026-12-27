@@ -10,12 +10,25 @@ import threading
 import time
 import urllib.parse
 
-from website import hosting
-from video import media
-from video.intros import NAMES
-from video.media import plays_directly
-from core.pluginhost import Offline, Plugin
-from core.settings import DATA
+from core.plugin_api import (
+    DATA,
+    Offline,
+    Pass,
+    Plugin,
+    Reply,
+    codec_name,
+    file_id,
+    has_hosting,
+    hosted_link,
+    is_intro,
+    lang_code,
+    plays_directly,
+    read_json,
+    resolution,
+    server_address,
+    upload_soon,
+    write_json,
+)
 
 REFRESH = 15 * 60
 NOT_ANSWERING = "This Jellyfin is not answering"
@@ -66,7 +79,7 @@ def ask(address, home, path, token="", body=None, headers=None):
     # returns the open response, the caller reads and closes it
     parts = urllib.parse.urlsplit(address)
     connection = connect(address, home)
-    login = CLIENT + f', DeviceId="{media.file_id(address)}"' + (f', Token="{token}"' if token else "")
+    login = CLIENT + f', DeviceId="{file_id(address)}"' + (f', Token="{token}"' if token else "")
     headers = {"Host": parts.netloc, "Authorization": login, "Connection": "close", **(headers or {})}
     if body is not None:
         body = json.dumps(body).encode()
@@ -104,7 +117,7 @@ def marked_intro(chapters):
     chapters = chapters or []
     for c, after in zip(chapters, chapters[1:]):
         start, end = ((x.get("StartPositionTicks") or 0) / 10_000_000 for x in (c, after))
-        if NAMES.match(c.get("Name") or "") and 5 <= end - start <= 300:
+        if is_intro(c.get("Name") or "") and 5 <= end - start <= 300:
             return [start, end]
     return None
 
@@ -123,22 +136,22 @@ def convert_item(server, item):
     codec = ((audio or (sounds or [{}])[0]).get("Codec") or "").lower()
     picture, kind = (video.get("Codec") or "").lower(), (source.get("Container") or "").lower()
     ending = ".mp4" if "mp4" in kind else "." + kind.split(",")[0]
-    size = media.resolution({"width": video.get("Width"), "height": video.get("Height")})
+    size = resolution({"width": video.get("Width"), "height": video.get("Height")})
     ten = (video.get("BitDepth") or 8) > 8 or "10" in (video.get("PixelFormat") or "")
     episode = item["Type"] == "Episode"
     title = (item.get("SeriesName") if episode else item.get("Name")) or "Untitled"
     season = item.get("ParentIndexNumber") if episode else None
-    code = media.file_id(f"{server['id']}/{item['Id']}")
+    code = file_id(f"{server['id']}/{item['Id']}")
     counts, subs = {}, []
     for s in streams:
         if s.get("Type") == "Subtitle" and s.get("IsTextSubtitleStream"):
-            label = media.lang_code(s.get("Language")).upper() + (" forced" if s.get("IsForced") else "")
+            label = lang_code(s.get("Language")).upper() + (" forced" if s.get("IsForced") else "")
             counts[label] = counts.get(label, 0) + 1
             label += f" {counts[label]}" if counts[label] > 1 else ""
             subs.append(
                 {"label": label, "number": s["Index"], "url": f"web/jellyfin/sub/{code}/{s['Index']}"}
             )
-    names = [media.CODEC_NAMES.get(c, c) for c in (picture, codec)]
+    names = [codec_name(c) for c in (picture, codec)]
     return {
         "title": title,
         "year": None if episode else item.get("ProductionYear"),
@@ -193,8 +206,8 @@ def convert_song(server, raw):
     # same shape as the songs in our own music folder
     kinds = (raw.get("Container") or "").lower().split(",")
     artists, album = raw.get("Artists") or [], raw.get("AlbumId") or ""
-    code = media.file_id(f"{server['id']}/{raw['Id']}")
-    cover = media.file_id(f"{server['id']}/{album}") if album else ""
+    code = file_id(f"{server['id']}/{raw['Id']}")
+    cover = file_id(f"{server['id']}/{album}") if album else ""
     return {
         "id": code,
         "server": server["id"],
@@ -227,13 +240,62 @@ def upgrade(server):
     return {"convert": "jellyfin_first" if old["direct"] == "all" else "host", **old}
 
 
+class SharedFile:
+    # a video or a song in a Jellyfin, as the app and other plugins see it
+    KINDS = {"file": "video/mp4", "poster": "image/jpeg", "song": "audio/mpeg", "cover": "image/jpeg"}
+
+    def __init__(self, plugin, found, user, song=False):
+        self.plugin, self.found, self.user = plugin, found, user
+        self.server, self.item = found[0], None if song else found[1]
+        self.code = found[1]["id" if song else "url"]
+        # who converts it, in the order they are tried. "host" is this pc
+        self.order = CONVERTERS[self.server["convert"]]
+        # how a link to it ends, an mp4 that plays everywhere is sent as it is
+        self.name = "song" if song else "video.mp4" if plays_directly(self.item) else "index.m3u8"
+
+    @property
+    def source(self):
+        # ffmpeg reads through us, so it never sees the token
+        return f"{server_address()}/jellyfin/{self.plugin.secret}/{self.code}" if self.item else ""
+
+    def link(self):
+        # one that works while this pc is off, or empty
+        direct = self.server["direct"]
+        if not self.item or direct == "off" or self.name == "index.m3u8" and direct != "all":
+            return ""
+        kind = "m3u8" if self.name == "index.m3u8" else "mp4"
+        return hosted_link(self.server["id"], self.code, self.user, kind)
+
+    def answers(self):
+        return self.plugin.answers(self.server)
+
+    def playlist(self, parts="", asked=False):
+        # lets the jellyfin convert it
+        self.plugin.log("Playing a Jellyfin video", "watch", "Converted by that Jellyfin", simple=not asked)
+        return self.plugin.converting(self.found, parts)
+
+    def file(self, what, span=""):
+        # "file", "song", "poster", "cover" or the number of subtitles
+        if what not in self.KINDS and not re.fullmatch(r"\d{1,4}", what):
+            raise LookupError("Not found")
+        if (what in ("song", "cover")) == bool(self.item):
+            raise LookupError("Not found")
+        try:
+            response = self.plugin.open(self.found, "poster" if what == "cover" else what, span)
+        except (OSError, ValueError, Offline):
+            return Reply(status=502)
+        kept = "private, max-age=86400" if what in ("poster", "cover") else "no-store"
+        return Pass(response, self.KINDS.get(what, "text/plain; charset=utf-8"), kept)
+
+
 class Jellyfins(Plugin):
-    converters = CONVERTERS
+    addresses = ("/web/jellyfin", "/web/jellyfin/")
+    inside = ("/jellyfin/",)
 
     def setup(self):
         self.file, self.asked = DATA / "jellyfin.json", 0
-        self.main_user, self.known, self.changed = self.host.owner, self.host.known, hosting.upload_soon
-        self.servers = {k: upgrade(s) for k, s in media.read_json(self.file, {}).items()}
+        self.main_user, self.known, self.changed = self.host.owner, self.host.known, upload_soon
+        self.servers = {k: upgrade(s) for k, s in read_json(self.file, {}).items()}
         self.items, self.songs, self.errors = {}, {}, {}
         self.versions = {}  # changes with the items of a server, so pages can ask if there is anything new
         self.online, self.checked, self.checking = {}, 0, False
@@ -254,8 +316,76 @@ class Jellyfins(Plugin):
             return "watching", "a Jellyfin video"
         return ("listening to", "music from a Jellyfin") if self.find_song(wanted, user) else None
 
+    def video(self, wanted, user):
+        found = self.find(wanted, user)
+        if found:
+            return SharedFile(self, found, user)
+        song = self.find_song(wanted, user)
+        return SharedFile(self, song, user, song=True) if song else None
+
+    def visit(self, request):
+        # only ffmpeg on this pc knows the secret
+        m = re.fullmatch(r"/jellyfin/([\w-]+)/([0-9a-f]{16})", request.path)
+        found = m and self.by_internal(m[1], m[2])
+        if not found:
+            raise LookupError("Not found")
+        return SharedFile(self, found, "").file("file", request.span)
+
+    def web(self, request):
+        user, what = request.user, request.path[len("/web/jellyfin") :].strip("/")
+        if request.body is not None:
+            return self._change(user, what, request.body)
+        m = re.fullmatch(r"(file|poster|sub|song|cover)/([0-9a-f]{16})(?:/(\d+))?", what)
+        if m:
+            return self._file(m[2], user, m[3] or m[1], request.span)
+        mark = self.mark_of(user)
+        if request.query.get("have") == mark:
+            return Reply(status=204)
+        return {**(self.music(user) if what == "music" else self.catalogue(user)), "mark": mark}
+
+    def _file(self, code, user, what, span):
+        def find():
+            found = self.find_cover(code, user) if what == "cover" else None
+            shared = SharedFile(self, found, user, song=True) if found else self.video(code, user)
+            if not shared:
+                raise LookupError("This file is not available")
+            return shared
+
+        answer = find().file(what, span)
+        if isinstance(answer, Pass):
+            answer.allowed = find
+        return answer
+
+    def _change(self, user, name, data):
+        try:
+            if name == "add":
+                keys = ("address", "username", "password", "access", "people")
+                links = (str(data.get("direct", "off")), str(data.get("convert", "host")))
+                self.add(user, *(str(data.get(k, "")) for k in keys), *links)
+                self.log(f"{user} added a Jellyfin", "people")
+            elif name == "share":
+                rule = (str(data.get(k, "")) for k in ("access", "people", "direct", "convert"))
+                self.share(user, data["id"], *rule, data.get("iptv") is not False)
+            elif name == "remove":
+                self.remove(user, data["id"])
+                self.log(f"{user} removed a Jellyfin", "people")
+            else:
+                raise ValueError("Unknown action")
+        except Offline as error:
+            raise ValueError(str(error)) from None
+        except (OSError, KeyError, TypeError, AttributeError, http.client.HTTPException):
+            raise ValueError("Could not connect to this Jellyfin") from None
+        return self.catalogue(user)
+
+    def app(self, do, data):
+        if do != "servers":
+            raise ValueError("Unknown action")
+        if data.get("now"):
+            self.check(wait=0)
+        return self.overview()
+
     def _save(self, servers):
-        media.write_json(self.file, servers)
+        write_json(self.file, servers)
         self.servers = servers
 
     def _home(self, server):
@@ -656,9 +786,10 @@ class Jellyfins(Plugin):
             for s in sorted(self.visible(user), key=lambda s: s["name"].lower())
         ]
 
-    def mark(self, user):
+    def mark_of(self, user):
+        # changes with everything this person sees
         servers = self._shown(user)
-        state = [servers, [self.versions.get(s["id"]) for s in servers], hosting.hosted()]
+        state = [servers, [self.versions.get(s["id"]) for s in servers], has_hosting()]
         return hashlib.md5(json.dumps(state).encode()).hexdigest()
 
     def catalogue(self, user):
@@ -668,7 +799,7 @@ class Jellyfins(Plugin):
             for s in servers
             for item in self.items.get(s["id"], {}).values()
         ]
-        return {"servers": servers, "items": items, "hosting": hosting.hosted()}
+        return {"servers": servers, "items": items, "hosting": has_hosting()}
 
     def music(self, user):
         servers = [s for s in self.visible(user) if self.songs.get(s["id"])]
@@ -699,7 +830,7 @@ class Jellyfins(Plugin):
                     return server, song
         return None
 
-    def for_iptv(self, user):
+    def shelves(self, user):
         servers = sorted(self.visible(user), key=lambda s: s["name"].lower())
         shown = [s for s in servers if s["iptv"] and self.answers(s)]
         return [(s, list(self.items.get(s["id"], {}).values())) for s in shown]
@@ -741,10 +872,6 @@ class Jellyfins(Plugin):
         address = f"{video}/main.m3u8?{urllib.parse.urlencode(query)}"
         return f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8192000\n{address}\n"
 
-    def internal(self, code):
-        # ffmpeg reads through us, so it never sees the token
-        return f"{self.secret}/{code}"
-
     def by_internal(self, secret, code):
         if not secrets.compare_digest(secret.encode(), self.secret.encode()):
             return None
@@ -760,9 +887,11 @@ class Jellyfins(Plugin):
             path = song_path(item["remote"])
             return ask(server["address"], self._home(server), path, token=server["token"], headers=headers)
         ids = {k: urllib.parse.quote(str(v), safe="") for k, v in item["remote"].items()}
-        path = {
-            "file": f"/Videos/{ids['item']}/stream?static=true&mediaSourceId={ids['media']}",
-            "poster": f"/Items/{ids['image']}/Images/Primary?maxWidth=500&quality=85",
-        }.get(what) or f"/Videos/{ids['item']}/{ids['media']}/Subtitles/{int(what)}/0/Stream.srt"
+        if what == "poster":
+            path = f"/Items/{ids['image']}/Images/Primary?maxWidth=500&quality=85"
+        elif what == "file":
+            path = f"/Videos/{ids['item']}/stream?static=true&mediaSourceId={ids['media']}"
+        else:
+            path = f"/Videos/{ids['item']}/{ids['media']}/Subtitles/{int(what)}/0/Stream.srt"
         headers = {"Range": span} if span else {}
         return ask(server["address"], self._home(server), path, token=server["token"], headers=headers)

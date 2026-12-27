@@ -5,6 +5,7 @@
   "author": "Awoovie",
   "description": "Converts files from the website, and originals while they play.",
   "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/converter",
+  "app": "1.2.0",
   "settings": [
     {
       "key": "button",

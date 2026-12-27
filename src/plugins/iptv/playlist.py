@@ -2,27 +2,24 @@ import re
 import time
 import urllib.parse
 
-from video import media
-from video.library import recent, shown
-from video.media import plays_directly
-from core.settings import config
+from core.plugin_api import app_setting, file_id, library_items, plays_directly, shown
 
 
 def number(text):
     # iptv apps want whole numbers as ids
-    return int(media.file_id(text)[:7], 16) + 1
+    return int(file_id(text)[:7], 16) + 1
 
 
 def local_items(live):
-    items, pending = recent()
-    if config["show_pending"] and live:
+    items, pending = library_items()
+    if app_setting("show_pending") and live:
         items = items + [i for i in pending if i["source"]]
     return [{**i, "ending": "mp4" if i["converted"] else "m3u8"} for i in items if shown(i)]
 
 
-def catalog(jellyfins, live):
+def catalog(shelves, live):
     groups = [("1", "", local_items(live))]
-    for server, shared in jellyfins:
+    for server, shared in shelves:
         found = []
         for item in shared:
             direct = plays_directly(item)
@@ -67,9 +64,9 @@ def arrange(items, category):
 
 class Playlist:
     # everything one account sees, with addresses that work without the website login
-    def __init__(self, base, user, key, jellyfins, live):
+    def __init__(self, base, user, key, shelves, live):
         self.base, self.user, self.key = base, user, key
-        self.movies, self.shows, self.categories = catalog(jellyfins, live)
+        self.movies, self.shows, self.categories = catalog(shelves, live)
 
     def find(self, wanted):
         files = self.movies + [f for show in self.shows for f in show["files"]]
@@ -105,7 +102,7 @@ class Playlist:
             "user_info": {
                 "username": self.user,
                 "password": self.key,
-                "message": config["site_name"],
+                "message": app_setting("site_name"),
                 "auth": 1,
                 "status": "Active",
                 "exp_date": None,

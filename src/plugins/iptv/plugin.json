@@ -1,8 +1,9 @@
 {
   "id": "iptv",
   "name": "IPTV",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "Awoovie",
   "description": "Everything in TV apps, with a playlist or Xtream Codes login for each account.",
-  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/iptv"
+  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/iptv",
+  "app": "1.2.0"
 }

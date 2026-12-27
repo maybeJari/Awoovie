@@ -17,12 +17,15 @@ async function loadMusic() {
   const text = own.ok ? await own.text() : '[]';
   const have = '&have=' + music.mark;
   let shared = await ask('web/jellyfin/music?' + have, { cache: 'no-store' }).catch(() => ({}));
-  if (!shared.ok && hosted)
+  // Jellyfin sharing is turned off
+  const off = shared.status === 404;
+  if (!shared.ok && !off && hosted)
     shared = await fetch('api/jellyfin.php?music' + have, { cache: 'no-store' }).catch(() => ({}));
-  const news = shared.ok && shared.status !== 204 ? await shared.json() : null;
+  let news = shared.ok && shared.status !== 204 ? await shared.json() : null;
+  if (off && music.mark !== 'off') news = { mark: 'off', songs: [], servers: [] };
   if (!music.loading && !news && text === music.text) return;
   if (news) Object.assign(music, { mark: news.mark, shared: news.songs, servers: news.servers });
-  else if (!shared.ok) Object.assign(music, { mark: '', shared: [], servers: [] });
+  else if (!shared.ok && !off) Object.assign(music, { mark: '', shared: [], servers: [] });
   Object.assign(music, { loading: false, text, songs: [...JSON.parse(text), ...music.shared] });
   const old = store.get('musicfrom') || '';
   $('musicfrom').replaceChildren(

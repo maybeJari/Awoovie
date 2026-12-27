@@ -3,7 +3,7 @@ import secrets
 import threading
 import time
 
-from video import media
+from core.plugin_api import read_json, write_json
 
 LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
 
@@ -18,14 +18,14 @@ class Invites:
     # codes for making an account, each works once
     def __init__(self, file):
         self.file, self.lock = file, threading.Lock()
-        saved = media.read_json(file, {})
+        saved = read_json(file, {})
         self.codes, self.requests = saved.get("codes", []), saved.get("requests", {})
 
     def _save(self):
         used = [c for c in self.codes if c["used"]]
         forget = {c["code"] for c in used[:-100]}
         self.codes = [c for c in self.codes if c["code"] not in forget]
-        media.write_json(self.file, {"codes": self.codes, "requests": self.requests})
+        write_json(self.file, {"codes": self.codes, "requests": self.requests})
 
     def make(self, user=""):
         # for a user who asked, or for the admin to send themselves

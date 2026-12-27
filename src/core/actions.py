@@ -291,7 +291,7 @@ def titles(data):
     anime = host.on("anime")
     chosen = {"sorts": bool(anime)}
     return [
-        {**i, **chosen, "chosen": anime.chosen.get(i["key"]) if anime else None}
+        {**i, **chosen, "chosen": anime.choice(i["key"]) if anime else None}
         for part in recent()
         for i in part
     ]
@@ -375,8 +375,7 @@ def anime_set(data):
     # true, false, or null to find it out again
     if not host.on("anime"):
         raise ValueError("The Anime plugin is turned off")
-    host.on("anime").choose(str(data["key"]), data["anime"])
-    refresh()
+    host.on("anime").app("choose", data)
 
 
 # ---- accounts
@@ -460,11 +459,7 @@ def known_account(user):
 
 @action
 def _jellyfins(data):
-    if not jellyfin():
-        return {"checking": False, "servers": []}
-    if data.get("now"):
-        jellyfin().check(wait=0)
-    return jellyfin().overview()
+    return jellyfin().app("servers", data) if jellyfin() else {"checking": False, "servers": []}
 
 
 # ---- plugins

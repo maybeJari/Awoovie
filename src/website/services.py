@@ -21,9 +21,6 @@ from core.settings import (
     log,
 )
 
-# apps can't use the login page, these have a key in the address
-IPTV_PATHS = "/iptv/* /movie/* /series/* /get.php /player_api.php /xmltv.php"
-
 
 def local_address():
     if not config["local_network"]:
@@ -70,6 +67,8 @@ def caddyfile():
     # the hosted website may use the sign-in, any other site only gets the open links
     site = config["hosted_url"].rstrip("/").lower() if hosting.hosted() else "https://none.invalid"
     listen = "0.0.0.0" if config["local_network"] else "127.0.0.1"
+    # apps can't use the login page, these have a key in the address
+    outside = " ".join(host.outside())
     return f"""{{
     admin off
 }}
@@ -114,7 +113,7 @@ http://:{int(config['port'])} {{
         # no login for these, VRChat needs direct links
         @media {{
             path *.mp4 *.srt
-            not path /original/* /stream/* {IPTV_PATHS}
+            not path /original/* /stream/* {outside}
         }}
         @srt path *.srt
         header @srt Content-Type "text/plain; charset=utf-8"
@@ -129,7 +128,7 @@ http://:{int(config['port'])} {{
             file_server
         }}
 
-        @login path /login /login/ticket /login/signup /signup /logout /stream/* {IPTV_PATHS} {" ".join(PUBLIC_FILES)}
+        @login path /login /login/ticket /login/signup /signup /logout /stream/* {outside} {" ".join(PUBLIC_FILES)}
         reverse_proxy @login 127.0.0.1:{LOGIN_PORT}
 
         # everything else needs a login
