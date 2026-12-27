@@ -93,7 +93,7 @@ button.danger {
 button.danger:hover {
   background: #ff7b7b33;
 }
-input:not([type='checkbox']),
+input:not([type='checkbox'], [type='radio']),
 select {
   background: var(--bg);
   border: 1px solid var(--line);
@@ -330,6 +330,7 @@ td button {
 .title b {
   display: block;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .title small {
   display: block;
@@ -853,6 +854,13 @@ dialog[open]::backdrop {
   align-items: center;
   white-space: nowrap;
 }
+.bar select {
+  max-width: 100%;
+}
+.bar b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .bar .intro {
   flex: 1 1 300px;
 }
@@ -888,7 +896,7 @@ dialog[open]::backdrop {
   .server {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
-    padding: 10px 8px;
+    padding: 10px 6px;
   }
   .server button {
     min-width: 0;
@@ -1026,23 +1034,55 @@ dialog[open]::backdrop {
     padding: 10px;
   }
 }
+/* phones, mostly for the admin page: the tabs are at the bottom */
 @media (max-width: 520px) {
   body {
     display: block;
   }
   aside {
     position: static;
+    flex-flow: row wrap;
+    align-items: center;
     height: auto;
-    padding: 12px;
+    overflow: visible;
+    padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+  }
+  h1 {
+    margin: 0;
+  }
+  #appname {
+    display: inline;
   }
   nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 4;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    /* plugins add more tabs, then it scrolls */
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(54px, 1fr);
+    gap: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 5px 4px calc(5px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: var(--side);
+  }
+  nav::-webkit-scrollbar {
+    display: none;
+  }
+  nav button {
+    justify-content: center;
+    min-height: 54px;
+    padding: 6px 1px;
+    font-size: 10.5px;
   }
   .server {
-    margin-top: 10px;
+    flex: 1 1 100%;
+    order: 3;
     grid-template-columns: auto auto 1fr;
     align-items: center;
+    margin-top: 0;
     padding: 9px 12px;
   }
   .server .two {
@@ -1062,39 +1102,30 @@ dialog[open]::backdrop {
   .links {
     grid-auto-flow: column;
     justify-content: center;
+    margin: 0 0 0 auto;
+  }
+  .links button {
+    min-height: 44px;
+    padding: 7px 10px;
+    font-size: 13px;
   }
   main {
-    padding: 14px 12px 32px;
+    padding: 14px 12px calc(96px + env(safe-area-inset-bottom));
+  }
+  main button,
+  dialog button {
+    min-height: 42px;
+  }
+  input:not([type='checkbox'], [type='radio']),
+  select {
+    min-height: 44px;
+    font-size: 16px;
   }
   .bar > button {
     flex: 1 1 auto;
   }
-  pre {
-    height: 65vh;
-  }
-}
-/* the admin page on a phone */
-@media (max-width: 520px) {
-  dialog {
-    width: 100%;
-    max-width: none;
-    max-height: 90dvh;
-    margin: auto 0 0;
-    padding: 18px 16px calc(20px + env(safe-area-inset-bottom));
-    border-radius: 20px 20px 0 0;
-    overscroll-behavior: contain;
-  }
-  dialog.ask {
-    width: 100%;
-  }
-  .answers button {
-    flex: 1;
-  }
-  html:has(dialog[open]) {
-    overflow: hidden;
-  }
-  dialog .bar > input {
-    flex: 1 1 100%;
+  .bar label {
+    flex-wrap: wrap;
   }
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
@@ -1103,41 +1134,8 @@ dialog[open]::backdrop {
   .poster {
     min-height: 0;
   }
-  aside {
-    display: flex;
-    flex-flow: row wrap;
-    align-items: center;
-    overflow: visible;
-    padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
-  }
-  h1 {
-    margin: 0;
-  }
-  #appname {
-    display: inline;
-  }
-  .links {
-    margin: 0 0 0 auto;
-  }
-  .links button {
-    min-height: 44px;
-    padding: 7px 10px;
-    font-size: 13px;
-  }
-  .server {
-    flex: 1 1 100%;
-    order: 3;
-    margin-top: 0;
-  }
-  nav {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 4;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-    gap: 0;
-    padding: 5px 4px calc(5px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--line);
-    background: var(--side);
+  pre {
+    height: 65vh;
   }
   #loglist {
     height: auto;
@@ -1149,24 +1147,6 @@ dialog[open]::backdrop {
   .detailed .event span {
     flex: 1 1 100%;
   }
-  nav button {
-    justify-content: center;
-    min-height: 54px;
-    padding: 6px 1px;
-    font-size: 10.5px;
-  }
-  main {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom));
-  }
-  main button,
-  dialog button {
-    min-height: 42px;
-  }
-  input:not([type='checkbox'], [type='radio']),
-  select {
-    min-height: 44px;
-    font-size: 16px;
-  }
   #form > .save {
     bottom: calc(66px + env(safe-area-inset-bottom));
   }
@@ -1176,6 +1156,25 @@ dialog[open]::backdrop {
   #msg {
     inset: auto 12px calc(80px + env(safe-area-inset-bottom)) 12px;
     max-width: none;
+  }
+  dialog,
+  dialog.ask {
+    width: 100%;
+    max-width: none;
+    max-height: 90dvh;
+    margin: auto 0 0;
+    padding: 18px 16px calc(20px + env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    overscroll-behavior: contain;
+  }
+  dialog .bar > input {
+    flex: 1 1 100%;
+  }
+  .answers button {
+    flex: 1;
+  }
+  html:has(dialog[open]) {
+    overflow: hidden;
   }
 }
 @media (prefers-reduced-motion: reduce) {

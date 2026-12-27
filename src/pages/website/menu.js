@@ -45,9 +45,8 @@ menuBox.onkeydown = (e) => {
   const all = [...menuBox.querySelectorAll('button')];
   all.at((all.indexOf(document.activeElement) + step) % all.length).focus();
 };
-addEventListener('scroll', () => menuBox.matches(':popover-open') && menuBox.hidePopover(), {
-  passive: true,
-});
+for (const name of ['scroll', 'resize'])
+  addEventListener(name, () => menuBox.isConnected && menuBox.hidePopover(), { passive: true });
 document.addEventListener('contextmenu', (e) => {
   if (e.shiftKey || e.target.closest('input, textarea, select, .code') || String(getSelection())) return;
   e.preventDefault();

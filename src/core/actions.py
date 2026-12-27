@@ -172,6 +172,38 @@ def run_setup(data):
         setup_state["busy"] = False
 
 
+def hash_password(password, caddy):
+    try:
+        r = media.run([caddy, "hash-password"], input=(password + "\n").encode())
+        hashed = "" if r.returncode else r.stdout.decode().strip()
+    except OSError:
+        hashed = ""
+    if not hashed.startswith("$2"):
+        raise RuntimeError("Caddy could not create the password hash. Check the Caddy path.")
+    return hashed
+
+
+def read_settings(data):
+    # the settings in data, as what they should be. The config stays as it was when one of them is wrong
+    found = {}
+    for key, default in DEFAULTS.items():
+        if key not in data or key == "password_hash":
+            continue
+        kind = type(default)
+        try:
+            found[key] = str(data[key]).strip() if kind is str else kind(data[key])
+        except (TypeError, ValueError):
+            raise ValueError("One of the numbers is empty or not a whole number") from None
+    if "site_name" in found:
+        found["site_name"] = found["site_name"][:40].strip() or DEFAULTS["site_name"]
+    user = found.get("username", config["username"])
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", user):
+        raise ValueError("Username may only contain letters, numbers, dot, dash and underscore")
+    if accounts.exists(user):
+        raise ValueError(f"{user} is already used by another account")
+    return found
+
+
 def save_settings(data):
     was_running, old_key = services.wanted, config["tmdb_key"]
     before = {
@@ -199,28 +231,11 @@ def save_settings(data):
     for key in ("hosted_url", "public_url"):
         if data.get(key):
             data[key] = data[key].strip().rstrip("/")
-    hosting.check({**config, **data})
-    for key, default in DEFAULTS.items():
-        if key in data and key != "password_hash":
-            value = data[key]
-            config[key] = (
-                bool(value)
-                if isinstance(default, bool)
-                else int(value) if isinstance(default, int) else str(value).strip()
-            )
-    config["site_name"] = config["site_name"][:40].strip() or DEFAULTS["site_name"]
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", config["username"]):
-        config["username"] = before["username"]
-        raise ValueError("Username may only contain letters, numbers, dot, dash and underscore")
-    if accounts.exists(config["username"]):
-        taken, config["username"] = config["username"], before["username"]
-        raise ValueError(f"{taken} is already used by another account")
+    new = read_settings(data)
+    hosting.check({**config, **new})
     if data.get("new_password"):
-        r = media.run([config["caddy"], "hash-password"], input=(data["new_password"] + "\n").encode())
-        hashed = r.stdout.decode().strip()
-        if r.returncode or not hashed.startswith("$2"):
-            raise RuntimeError("Caddy could not create the password hash. Check the Caddy path.")
-        config["password_hash"] = hashed
+        new["password_hash"] = hash_password(data["new_password"], new.get("caddy", config["caddy"]))
+    config.update(new)
     save_config()
     publish()
     if any(config[k] != before[k] for k in ("username", "password_hash")):

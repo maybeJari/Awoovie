@@ -177,7 +177,9 @@ class Services:
         self.lock = threading.RLock()
 
     def status(self):
-        return {name: ("running" if p.poll() is None else "stopped") for name, p in self.processes.items()}
+        # a copy, starting adds to it in the meantime
+        found = list(self.processes.items())
+        return {name: ("running" if p.poll() is None else "stopped") for name, p in found}
 
     def _launch(self, name, args, cwd, read_line=None):
         process = subprocess.Popen(

@@ -192,8 +192,7 @@ setInterval(() => {
   if (!document.hidden && !now && ++ticks % 10 === 0) load().catch(() => {});
 }, 3000);
 
-const cards = new Map(),
-  labels = new Map();
+const cards = new Map();
 // long lists are drawn piece by piece while scrolling
 const PIECE = 120;
 let drawnFor = '',
@@ -264,6 +263,58 @@ const TYPES = {
 };
 // whether a plugin has a place where the original plays without converting it first
 const playsLive = (f) => !!askPlugins('live', f);
+// the text in the corner of a card
+function badgeOf(t) {
+  const jobs = t.files.map(jobOf),
+    job = jobs.find((j) => j?.state === 'running') || jobs.find(active);
+  if (job) return job.state === 'running' ? `${job.stage || 'Starting'} ${job.progress}%` : 'Waiting';
+  const loading =
+    t.files.map((f) => f.download).find((d) => d?.active) ||
+    (t.files.every((f) => f.download) && t.files[0].download);
+  if (loading) {
+    const percent = loading.percent === null || t.files.length > 1 ? '' : ` ${loading.percent}%`;
+    return (loading.active ? 'Downloading' : 'Not Finished') + percent;
+  }
+  if (t.server) return jelly.servers.find((s) => s.id === t.server)?.name || '';
+  return t.files.some((f) => f.converted && (f.subs.length || f.burned)) ? 'CC' : '';
+}
+function titleCard(t, meta) {
+  const card = el(
+    'button',
+    {
+      className: 'card',
+      onclick: () => {
+        const latest = everything().find((n) => n.key === t.key);
+        if (latest) grow(card, () => open(latest));
+      },
+    },
+    poster(t.poster, t.title),
+    el('div', { className: 'name', textContent: t.title, title: t.title }),
+    el('div', { className: 'meta', textContent: meta }),
+  );
+  card.menu = () => titleMenu(t.key);
+  card.badge = el('span', { className: 'badge' });
+  card.check = el('span', { textContent: '✓' });
+  card.live = el('span', { className: 'live', textContent: '✓' });
+  card.firstChild.append(card.badge, el('div', { className: 'checks' }, card.check, card.live));
+  return card;
+}
+function titleEntry(t) {
+  const meta = aboutTitle(t);
+  return { key: t.key, sig: JSON.stringify([t.title, t.poster, meta]), make: () => titleCard(t, meta) };
+}
+// what changes often, so the card itself can stay
+function markCard(card, t) {
+  const all = t.files.length,
+    ready = t.files.filter((f) => f.converted).length,
+    live = t.files.filter(playsLive).length;
+  card.badge.textContent = badgeOf(t);
+  card.badge.hidden = !card.badge.textContent;
+  card.check.hidden = !ready;
+  card.check.title = all > 1 ? `${ready} of ${all} Converted` : 'Converted';
+  card.live.hidden = !live;
+  card.live.title = (all > 1 ? `${live} of ${all} Play` : 'Plays') + ` ${askPlugins('liveText')}`;
+}
 function draw() {
   // a plugin draws its tab by itself, or says which titles belong in it
   const tab = openTab(),
@@ -322,77 +373,9 @@ function draw() {
       ? (a, b) => b.added - a.added
       : (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }),
   );
-  fillGrid(
-    shown
-      .slice(0, fits)
-      .map((t) => {
-        const running =
-          t.files.map(jobOf).find((j) => j?.state === 'running') || t.files.map(jobOf).find(active);
-        const loading =
-          t.files.map((f) => f.download).find((d) => d?.active) ||
-          (t.files.every((f) => f.download) && t.files[0].download);
-        const badge = running
-          ? running.state === 'running'
-            ? `${running.stage || 'Starting'} ${running.progress}%`
-            : 'Waiting'
-          : loading
-            ? (loading.active ? 'Downloading' : 'Not Finished') +
-              (loading.percent === null || t.files.length > 1 ? '' : ` ${loading.percent}%`)
-            : t.server
-              ? jelly.servers.find((s) => s.id === t.server)?.name || ''
-              : t.files.some((f) => f.converted && (f.subs.length || f.burned))
-                ? 'CC'
-                : '';
-        const ready = t.files.filter((f) => f.converted).length,
-          live = t.files.filter(playsLive).length;
-        const meta = aboutTitle(t);
-        return {
-          key: t.key,
-          sig: JSON.stringify([t.title, t.poster, meta]),
-          badge,
-          ready,
-          live,
-          all: t.files.length,
-          make: () => {
-            const card = el(
-              'button',
-              {
-                className: 'card',
-                onclick: () => {
-                  const latest = everything().find((n) => n.key === t.key);
-                  if (latest) grow(card, () => open(latest));
-                },
-              },
-              poster(t.poster, t.title),
-              el('div', { className: 'name', textContent: t.title, title: t.title }),
-              el('div', { className: 'meta', textContent: meta }),
-            );
-            card.menu = () => titleMenu(t.key);
-            card.badge = el('span', { className: 'badge' });
-            card.check = el('span', { textContent: '✓' });
-            card.live = el('span', { className: 'live', textContent: '✓' });
-            card.firstChild.append(card.badge, el('div', { className: 'checks' }, card.check, card.live));
-            return card;
-          },
-        };
-      })
-      .map((e) => {
-        labels.set(e.key, e);
-        return e;
-      }),
-    shown.length,
-  );
-  for (const t of shown.slice(0, fits)) {
-    const { node } = cards.get(t.key),
-      e = labels.get(t.key);
-    node.badge.textContent = e.badge;
-    node.badge.hidden = !e.badge;
-    node.check.hidden = !e.ready;
-    node.check.title = e.all > 1 ? `${e.ready} of ${e.all} Converted` : 'Converted';
-    node.live.hidden = !e.live;
-    node.live.title =
-      (e.all > 1 ? `${e.live} of ${e.all} Play` : 'Plays') + ` ${askPlugins('liveText')}`;
-  }
+  const visible = shown.slice(0, fits);
+  fillGrid(visible.map(titleEntry), shown.length);
+  for (const t of visible) markCard(cards.get(t.key).node, t);
   $('count').textContent = waiting ? '' : `${shown.length} Title${shown.length === 1 ? '' : 's'}`;
   const sign = !waiting && tab?.sign?.();
   if (sign) showSign(...sign);
@@ -414,6 +397,8 @@ for (const [menu, button] of [
     $(menu).style.top = Math.max(8, top) + 'px';
   };
   $(menu).onclick = (e) => e.target.closest('button') && $(menu).hidePopover();
+  // its button is somewhere else after that
+  addEventListener('resize', () => $(menu).hidePopover());
 }
 function glide() {
   $('moretabs').hidden = !$('extratabs').querySelector('button:not([hidden])');
@@ -425,8 +410,8 @@ function glide() {
   $('glide').style.width = on.offsetWidth + 'px';
   $('glide').style.transform = `translateX(${on.offsetLeft}px)`;
 }
-glide();
-addEventListener('resize', glide);
+// also when a scrollbar comes or goes
+new ResizeObserver(glide).observe(document.querySelector('header'));
 document.fonts?.ready.then(glide);
 const tabButtons = [...$('tabs').querySelectorAll('[data-f]')];
 for (const b of tabButtons)

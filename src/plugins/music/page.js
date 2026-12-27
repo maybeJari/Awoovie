@@ -100,8 +100,8 @@ function playIcon(run) {
   };
   return b;
 }
+const songCount = (c) => `${c.songs.length} Song${c.songs.length === 1 ? '' : 's'}`;
 function collectionCard(c) {
-  const count = `${c.songs.length} Song${c.songs.length === 1 ? '' : 's'}`;
   const art = poster(c.cover, c.name);
   art.append(playIcon(() => playSongs(c.songs)));
   const card = el(
@@ -109,7 +109,7 @@ function collectionCard(c) {
     { className: 'card album', onclick: () => openCollection(c) },
     art,
     el('div', { className: 'name', textContent: c.name, title: c.name }),
-    el('div', { className: 'meta', textContent: c.by || count }),
+    el('div', { className: 'meta', textContent: c.by || songCount(c) }),
   );
   card.menu = () => [
     ['Play', () => playSongs(c.songs)],
@@ -151,7 +151,7 @@ function addSongs(songs, next) {
 function openCollection(c) {
   shownTitle = null;
   const length = Math.round(c.songs.reduce((sum, s) => sum + (s.length || 0), 0) / 60);
-  const about = [c.by, c.year || '', `${c.songs.length} Songs`, length ? `${length} min` : ''];
+  const about = [c.by, c.year || '', songCount(c), length ? `${length} min` : ''];
   $('dlg').replaceChildren(
     heading(
       c.name,

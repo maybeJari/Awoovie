@@ -663,7 +663,8 @@ video.ondblclick = (e) => {
 };
 $('player').onkeydown = (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT') return;
-  if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return wake();
+  // the button or switch that has the focus takes these itself
+  if (e.target.matches('button, [type=checkbox]') && (e.key === ' ' || e.key === 'Enter')) return wake();
   const keys = {
     ' ': toggle,
     k: toggle,

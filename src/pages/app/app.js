@@ -391,6 +391,7 @@ async function poll() {
   if (done !== lastDone) {
     lastDone = done;
     loadFiles();
+    if (!$('converted').hidden) loadConverted();
   }
   if (!$('logs').hidden) loadLog();
 }
@@ -530,6 +531,7 @@ function choosePoster(item) {
   const d = $('dlg');
   const q = el('input', { value: item.title }),
     url = el('input', { placeholder: '…or paste an image address (https://)' });
+  q.onkeydown = (e) => e.key === 'Enter' && search();
   const results = el('div', { className: 'grid' });
   const note = (text) => results.replaceChildren(el('p', { className: 'dim wide', textContent: text }));
   const set = async (u) => {
@@ -552,10 +554,14 @@ function choosePoster(item) {
     drawPosters();
     say('Saved');
   };
+  let turn = 0;
   const search = async () => {
     if (away) return note('Searching needs the host. An address and the anime choice are saved for it.');
+    const mine = ++turn;
     note('Searching…');
-    const found = await api('poster_search', { key: item.key, query: q.value });
+    const found = await api('poster_search', { key: item.key, query: q.value }).catch(() => null);
+    if (mine !== turn) return; // searched for something else in the meantime
+    if (!found) return note('The search did not work. Try again.');
     results.replaceChildren(
       ...found.map((r) =>
         el(
@@ -601,7 +607,8 @@ async function pickPath(input, endings) {
   const show = async (path) => {
     const f = await api('folders', { path, endings });
     const list = el('div', { className: 'list' });
-    if (f.parent) list.append(button('⬆ Up', () => show(f.parent)));
+    // above a drive is the list of drives
+    if (f.path) list.append(button('⬆ Up', () => show(f.parent)));
     for (const p of f.folders) list.append(button('📁 ' + last(p), () => show(p)));
     for (const p of f.files) list.append(button(last(p), () => choose(p), 'file'));
     if (endings && f.path && !f.files.length)
@@ -765,6 +772,7 @@ function accountDialog(existing) {
     minLength: 8,
     required: true,
   });
+  const problem = el('span', { className: 'bad' });
   const form = el(
     'form',
     {},
@@ -773,6 +781,8 @@ function accountDialog(existing) {
     name,
     el('label', { textContent: 'Password' }),
     password,
+    el('span'),
+    problem,
     el('span'),
     el(
       'div',
@@ -791,7 +801,7 @@ function accountDialog(existing) {
         password: password.value,
       });
     } catch (error) {
-      form.append(el('span'), el('span', { className: 'bad', textContent: error.message }));
+      problem.textContent = error.message;
       return;
     }
     loadAccounts();
@@ -844,10 +854,10 @@ const FIELDS = [
   ['settle_minutes', 'Wait After Last Change (Minutes)', 'number'],
   ['extensions', 'File Types'],
   ['audio_language', 'Preferred Audio (e.g. en, ja)'],
-  ['crf', 'Quality (CRF, Lower = Better)', 'number'],
+  ['crf', 'Quality (CRF, Lower = Better)', 'number', [0, 51]],
   ['preset', 'Encoder Speed'],
   ['use_gpu', 'Use the Graphics Card When Possible', 'check'],
-  ['parallel', 'Conversions at the Same Time (1 to 4)', 'number'],
+  ['parallel', 'Conversions at the Same Time (1 to 4)', 'number', [1, 4]],
   ['max_mbps', 'Bitrate Limit in Mbps (0 = None)', 'number'],
   ['delete_days', 'Delete Converted Files Not Opened For (Days, 0 = Never)', 'number'],
   'Web Page',
@@ -871,7 +881,7 @@ const FIELDS = [
   ['cloudflared', 'Cloudflared Program', 'program'],
   ['tunnel_config', 'Tunnel Config (Own Domain)', 'config'],
   ['tunnel_name', 'Tunnel Name (Own Domain)'],
-  ['port', 'Local Port', 'number'],
+  ['port', 'Local Port', 'number', [1, 65535]],
   ['ffmpeg', 'FFmpeg Program', 'program'],
   ['ffprobe', 'FFprobe Program', 'program'],
 ];
@@ -885,7 +895,9 @@ async function loadSettings() {
       continue;
     }
     if (!groups.length) groups.push(el('div', { className: 'group' }));
-    const [name, label, type = 'text', choices] = f;
+    const [name, label, type = 'text', more] = f,
+      choices = type === 'choice' && more,
+      limits = more || [0, ''];
     const plain = { check: 'checkbox', folder: 'text', program: 'text', config: 'text' };
     const input = choices
       ? el(
@@ -894,6 +906,7 @@ async function loadSettings() {
           ...Object.entries(choices).map(([value, textContent]) => el('option', { value, textContent })),
         )
       : el('input', { name, type: plain[type] || type });
+    if (type === 'number') Object.assign(input, { required: true, min: limits[0], max: limits[1] });
     input.id = 'set-' + name;
     if (type === 'check') input.checked = !!s[name];
     else input.value = s[name] ?? '';
@@ -1094,7 +1107,6 @@ function glide() {
 const showWizard = (on) => {
   $('wizard').hidden = !on;
   document.querySelector('aside').hidden = document.querySelector('main').hidden = on;
-  if (!on) glide();
 };
 async function startWizard() {
   const s = await api('setup_state');
@@ -1141,8 +1153,8 @@ async function followSetup() {
 $('w-open').onclick = () => api('open_site');
 $('w-app').onclick = () => showWizard(false);
 if (!remote) startWizard();
-glide();
-addEventListener('resize', glide);
+// another window size, a badge, or the first time it shows
+new ResizeObserver(glide).observe($('tabs'));
 // what each tab does when it opens, plugins add theirs with addPage()
 const pages = {
   files: loadFiles,
@@ -1161,6 +1173,7 @@ $('tabs').onclick = (e) => {
     $(o.dataset.tab).hidden = o !== b;
   }
   scrollTo(0, 0);
+  b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   glide();
   pages[b.dataset.tab]();
 };
@@ -1180,10 +1193,10 @@ function addPage(id, name, icon, open) {
     showCount(b.lastChild, n);
     if (!section.hidden) open();
   });
-  glide();
 }
 $('filter').oninput = $('onlynew').onchange = () => {
   $('rows').count = 0;
+  untickAll('all');
   drawFiles();
 };
 // the narrow layout hides the table header, so it has its own checkbox
@@ -1193,6 +1206,11 @@ for (const box of document.querySelectorAll('[data-for]')) {
     main.checked = box.checked;
     main.onchange();
   };
+  // the window can get wider or narrower in the meantime
+  main.addEventListener('change', () => (box.checked = main.checked));
+}
+function untickAll(id) {
+  $(id).checked = document.querySelector(`[data-for=${id}]`).checked = false;
 }
 $('all').onchange = () => {
   for (const f of drawFiles.shown)
@@ -1215,7 +1233,7 @@ $('convert').onclick = async () => {
     return;
   await api('convert', { paths: [...selected], burn: $('burn').value });
   selected.clear();
-  $('all').checked = document.querySelector('[data-for=all]').checked = false;
+  untickAll('all');
   loadFiles();
   poll();
 };
@@ -1228,6 +1246,7 @@ every(() => {
 }, 5000);
 $('cfilter').oninput = () => {
   $('crows').count = 0;
+  untickAll('call');
   drawConverted();
 };
 $('call').onchange = () => {
@@ -1280,7 +1299,7 @@ $('delete').onclick = async () => {
     await api('delete', { files: c.map((f) => f.file) });
     say('Deleted');
   } finally {
-    $('call').checked = document.querySelector('[data-for=call]').checked = false;
+    untickAll('call');
     loadConverted();
   }
 };
