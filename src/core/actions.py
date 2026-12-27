@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 from core import firstrun
@@ -622,6 +623,22 @@ def _updates(data):
 @action
 def update(data):
     updates.install(data["names"])
+
+
+@action
+def open_site(data):
+    # a link in the window of the app would open in Edge, this takes the browser people chose
+    if not front():
+        raise ValueError("The website has no address yet. Start the server first.")
+    webbrowser.open(front())
+
+
+@action
+def open_link(data):
+    # only web addresses, Windows would run a file
+    if not re.fullmatch(r"https?://[\w.-]+(:\d+)?([/?#][^\s\"<>\\]*)?", data["url"]):
+        raise ValueError("This link can't be opened")
+    webbrowser.open(data["url"])
 
 
 @action

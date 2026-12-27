@@ -12,7 +12,6 @@ const el = (tag, props = {}, ...kids) => {
 };
 let sources = [],
   selected = new Set(),
-  publicUrl = '',
   shareUrl = '',
   lastDone = -1;
 
@@ -328,7 +327,6 @@ let running = 0;
 async function poll() {
   const s = await api('status');
   if (!remote && s.closing) return showClosing(); // from the icon next to the clock, or build.bat
-  publicUrl = s.public_url;
   shareUrl = s.share_url;
   for (const n of ['caddy', 'tunnel']) {
     const on = s.services[n] === 'running';
@@ -992,7 +990,7 @@ function drawUpdates(u) {
   const row = (i) => {
     const text = i.error || (i.update || i.manual ? `${i.new} Is Available` : i.new && 'Up to Date');
     const button = i.manual
-      ? el('button', { textContent: 'Open Download', onclick: () => window.open(i.manual, '_blank') })
+      ? el('button', { textContent: 'Open Download', onclick: () => api('open_link', { url: i.manual }) })
       : el('button', { textContent: 'Update', disabled: u.busy, onclick: () => update([i.name]) });
     button.hidden = !i.update && !i.manual;
     return el(
@@ -1107,14 +1105,13 @@ async function followSetup() {
   $('w-error').textContent = s.error;
   if (s.busy) return setTimeout(followSetup, 700);
   if (!done) return;
-  publicUrl = s.address;
   $('w-address').textContent = s.address || 'The address appears under Open Web Page in a moment.';
   $('w-note').textContent = s.address.includes('trycloudflare')
     ? 'Make an account for each friend on the Accounts tab. The address changes every time the server starts, so send them the new one then.'
     : 'Use the Convert tab to pick what to convert first.';
   loadFiles();
 }
-$('w-open').onclick = () => window.open(publicUrl, '_blank');
+$('w-open').onclick = () => api('open_site');
 $('w-app').onclick = () => showWizard(false);
 if (!remote) startWizard();
 glide();
@@ -1266,13 +1263,21 @@ $('start').onclick = async () => {
   say('Server started');
 };
 $('stop').onclick = () => api('stop');
-$('site').onclick = () => (remote ? (location = hosted ? './' : '/') : window.open(publicUrl, '_blank'));
+$('site').onclick = () => (remote ? (location = hosted ? './' : '/') : api('open_site'));
 if (remote) {
   document.title = `Admin · ${siteName}`;
   $('appname').textContent = 'Admin';
   $('site').textContent = 'Back to Website';
   for (const id of ['start', 'stop', 'quit']) $(id).hidden = true;
 }
+// links open in the browser people chose, the window of the app would take Edge
+if (!remote)
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest?.('a[target=_blank]');
+    if (!link || e.defaultPrevented) return;
+    e.preventDefault();
+    api('open_link', { url: link.href }).catch(() => {});
+  });
 $('hide').onclick = async () => {
   document.title = 'Awoovie is closing';
   await api('hide');
