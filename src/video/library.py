@@ -227,7 +227,7 @@ def watch_downloads():
                 lookup.set()
         except Exception as error:
             log("Could not check downloads", "warning", error, simple=False)
-        time.sleep(15)
+        time.sleep(6 if downloads.almost() else 15)
 
 
 def start_converting(paths, burn=""):

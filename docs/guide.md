@@ -131,6 +131,8 @@ Lower it if your upload speed is slow. Files above it are re-encoded.
 Files your download client has not finished are shown as "Downloading" and
 cannot be played or converted from the web page until they are complete. The
 percentage is an estimate from how much of the file is filled in.
+The app looks every 15 seconds, and a finished file is usually ready within half a minute, also while your
+client is still seeding it.
 
 ## Converting from the web page
 
