@@ -14,6 +14,7 @@ async function loadPlugins() {
     ...strange.map((s) => el('p', { className: 'bad', textContent: `${s.folder}: ${s.error}` })),
   );
   $('plist').replaceChildren(...plugins.map(pluginCard));
+  drawEarly();
 }
 function pluginIcon(icon) {
   const box = el('span', { className: 'picon' });
@@ -40,7 +41,9 @@ function working(textContent, busy, run, className = '') {
   return b;
 }
 function pluginCard(p) {
-  const details = el('div', { className: 'pdetails', hidden: !opened.has(p.id) || !p.on });
+  // a pre-release that can't be turned on needs a way back to the stable version
+  const adjustable = p.on ? p.settings.length || panels.has(p.id) || hasBoth(p) : p.wants_early && hasBoth(p);
+  const details = el('div', { className: 'pdetails', hidden: !opened.has(p.id) || !adjustable });
   const toggle = el('input', { type: 'checkbox', className: 'switch', checked: p.on, ariaLabel: p.name });
   toggle.onchange = async () => {
     toggle.disabled = true;
@@ -51,7 +54,7 @@ function pluginCard(p) {
     }
   };
   const more = el('button', { type: 'button', textContent: 'Settings' });
-  more.hidden = !p.on || !(p.settings.length || panels.has(p.id));
+  more.hidden = !adjustable;
   more.setAttribute('aria-expanded', !details.hidden);
   more.onclick = () => {
     details.hidden = !details.hidden;
@@ -73,7 +76,7 @@ function pluginCard(p) {
     `Update to ${p.new}`,
     'Updating…',
     async () => {
-      if (!p.bundled && !(await sure(`Update ${p.name}?`, TRUST, 'Update', false))) return;
+      if (!p.bundled && !(await sure(`Update ${p.name}?`, warning(p), 'Update', false))) return;
       await api('plugin_update', { id: p.id });
       say(`${p.name} was updated`);
       await pluginsChanged(p.script);
@@ -99,12 +102,14 @@ function pluginCard(p) {
       el('b', { textContent: p.name }),
       ...(p.description ? [el('span', { textContent: p.description })] : []),
       line,
-      ...(p.bundled
+      ...(p.bundled && !p.early
         ? []
         : [
             el('span', {
               className: 'thirdparty',
-              textContent: 'Third-party, not made by Awoovie. Use at your own risk.',
+              textContent: p.early
+                ? 'Pre-release, not confirmed to work with the stable version.'
+                : 'Third-party, not made by Awoovie. Use at your own risk.',
             }),
           ]),
       ...(p.error ? [el('span', { className: 'bad', textContent: p.error })] : []),
@@ -117,8 +122,14 @@ const TRUST =
   'This plugin is not made or checked by Awoovie, you use it at your own risk. ' +
   'It can do everything Awoovie can on this PC, and sees what your visitors do. ' +
   'Only use plugins from people you trust.';
+const EARLY =
+  'This plugin is not confirmed to work with the stable version of Awoovie. ' +
+  'It may become part of the stable version in the future.';
+// the ones that come with the app have a stable and a pre-release version
+const hasBoth = (p) => p.bundled && !remote;
+const warning = (p) => (p.early ? EARLY : TRUST);
 async function togglePlugin(p, on) {
-  if (on && !p.bundled && !(await sure(`Turn On ${p.name}?`, TRUST, 'Turn On', false))) return;
+  if (on && !p.bundled && !(await sure(`Turn On ${p.name}?`, warning(p), 'Turn On', false))) return;
   await api('plugin_toggle', { id: p.id, on });
   await pluginsChanged(p.script);
 }
@@ -167,7 +178,7 @@ function fillDetails(box, p) {
     loadPlugins();
   };
   const own = el('div');
-  box.replaceChildren(...(p.settings.length ? [form] : []), own);
+  box.replaceChildren(...(p.settings.length ? [form] : []), ...(hasBoth(p) ? [versionChoice(p)] : []), own);
   try {
     panels.get(p.id)?.(own);
   } catch (error) {
@@ -175,7 +186,88 @@ function fillDetails(box, p) {
   }
 }
 
-for (const id of ['paddbar', 'pmaker', 'pautolabel']) $(id).hidden = remote;
+function versionChoice(p) {
+  const id = `plugin-${p.id}-early`;
+  const input = el('input', { type: 'checkbox', className: 'switch', id, checked: p.wants_early });
+  input.onchange = async () => {
+    const early = input.checked;
+    input.disabled = true;
+    try {
+      const title = `Use the Pre-Release Version of ${p.name}?`;
+      if (early && !(await sure(title, UNSURE, 'Use Pre-Release', false))) return;
+      const now = await api('plugin_choose', { id: p.id, early });
+      if (!early)
+        say(
+          now.early
+            ? `${p.name} came with this pre-release of Awoovie. You get its stable version with an update.`
+            : `${p.name} uses the stable version`,
+        );
+      else if (now.early) say(`${p.name} uses version ${now.version}`);
+      else say(`${p.name} has no newer pre-release version yet. You are offered the next one.`);
+      if (now.version !== p.version) await pluginsChanged(p.script);
+    } finally {
+      await loadPlugins();
+    }
+  };
+  return el(
+    'div',
+    { className: 'field' },
+    el('label', { htmlFor: id, textContent: 'Use Pre-Release Version' }),
+    input,
+  );
+}
+const UNSURE =
+  'Pre-release versions are not confirmed to work with the stable version of Awoovie. ' +
+  'What is new in them may become part of the stable version in the future.';
+
+// the pre-release plugins, null until someone wants to see them
+let early = null;
+function drawEarly() {
+  if (!early) return;
+  $('pearlylist').replaceChildren(
+    ...(early.length
+      ? early.map(earlyRow)
+      : [el('p', { className: 'dim', textContent: 'There are no pre-release plugins right now.' })]),
+  );
+}
+function earlyRow(p) {
+  const here = addons.some((a) => a.id === p.id);
+  const install = working(
+    here ? 'Installed' : 'Install',
+    'Installing…',
+    async () => {
+      await api('plugin_add', { link: p.link });
+      say(`${p.name} was installed. Turn it on in the list when you want to use it.`);
+      await loadPlugins();
+    },
+    'primary',
+  );
+  install.disabled = here || !p.fits;
+  const needs = p.app ? `Needs Awoovie ${p.app} or Newer` : 'Lowest App Version Not Given';
+  return el(
+    'div',
+    { className: 'earlyplugin' },
+    el(
+      'div',
+      { className: 'pabout' },
+      el('b', { textContent: p.name }),
+      ...(p.description ? [el('span', { textContent: p.description })] : []),
+      el('small', {
+        className: p.fits ? 'dim' : 'bad',
+        textContent: `Version ${p.version} · ${needs}`,
+      }),
+    ),
+    install,
+  );
+}
+$('pearlyshow').replaceWith(
+  working('Show Plugins', 'Looking…', async () => {
+    early = (await api('plugin_early')).plugins;
+    drawEarly();
+  }),
+);
+
+for (const id of ['paddbar', 'pearly', 'pmaker', 'pautolabel']) $(id).hidden = remote;
 async function addAddon(name, data) {
   const buttons = $('padd').querySelectorAll('button');
   for (const b of buttons) b.disabled = true;

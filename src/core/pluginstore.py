@@ -2,7 +2,6 @@ import base64
 import http.client
 import io
 import json
-import os
 import shutil
 import threading
 import time
@@ -15,20 +14,26 @@ from concurrent.futures import ThreadPoolExecutor
 from core.firstrun import LimitReached, open_url
 from core.pluginhost import (
     ADDED,
+    EARLY_BRANCH,
     MANIFEST,
     check_manifest,
     full_id,
     github,
     host,
+    is_link,
     move,
     numbers,
     read_manifest,
+    version_order,
 )
 from core.settings import DATA, VERSION, log
 from video import media
 
 # far more than a plugin needs, but the zip of its repository can have other things in it
 MOST_BYTES, MOST_FILES = 200_000_000, 3000
+# plugins that are not part of the stable version yet, and the file with the names of their folders
+EARLY = f"https://github.com/maybeJari/Awoovie/tree/{EARLY_BRANCH}/pre-release-plugins"
+EARLY_LIST = "plugins.json"
 CHECK_AGE = 3600  # restarting the app is no reason to ask for every plugin again
 
 
@@ -38,23 +43,53 @@ def too_many(error):
     return LimitReached(time.time() + (int(wait) if wait.isdigit() else 3600))
 
 
-def published(link):
-    # the manifest that is on github now
+def is_early(link):
+    place, early = github(link), github(EARLY)
+    if not place:
+        return False
+    owner, repo, branch, folder = place
+    same = (owner.lower(), repo.lower(), branch) == (early[0].lower(), early[1].lower(), early[2])
+    return same and folder.startswith(early[3] + "/")
+
+
+def sources(entry, early):
+    # the links its updates come from. One of the app has a stable and maybe a pre-release version.
+    link = entry.about["github"]
+    if not entry.bundled:
+        return [link]
+    owner, repo, _, folder = github(link)
+    branches = ["main", EARLY_BRANCH] if early else ["main"]
+    return [f"https://github.com/{owner}/{repo}/tree/{branch}/{folder}" for branch in branches]
+
+
+def is_newer(about, entry, early):
+    # a pre-release is only for those who asked for it
+    if entry.bundled and not early and "-" in about["version"]:
+        return False
+    return version_order(about["version"]) > version_order(entry.about["version"])
+
+
+def read_github(link, name):
+    # a json file that is on github now
     owner, repo, branch, folder = github(link)
-    path = urllib.parse.quote(f"{folder}/{MANIFEST}".lstrip("/"))
+    path = urllib.parse.quote(f"{folder}/{name}".lstrip("/"))
     try:
         with open_url(f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}") as response:
-            return check_manifest(json.loads(response.read(200_000)))
+            return json.loads(response.read(200_000))
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            raise LookupError(f"There is no {MANIFEST} at this GitHub link") from None
+            raise LookupError(f"There is no {name} at this GitHub link") from None
         if error.code == 429:
             raise too_many(error) from None
         raise RuntimeError(f"GitHub answers with error {error.code}") from None
     except (UnicodeError, json.JSONDecodeError):
-        raise ValueError(f"{MANIFEST} on GitHub could not be read") from None
+        raise ValueError(f"{name} on GitHub could not be read") from None
     except OSError:
         raise RuntimeError("GitHub is not answering") from None
+
+
+def published(link):
+    return check_manifest(read_github(link, MANIFEST))
 
 
 def download(address):
@@ -68,6 +103,25 @@ def download(address):
     if len(data) > MOST_BYTES:
         raise RuntimeError("This download is too big for a plugin")
     return data
+
+
+def newest(entry, early):
+    # the best version there is for it now, and where. A stable one can be newer than the last pre-release.
+    found = []
+    links = sources(entry, early)
+    for link in links:
+        try:
+            found.append((published(link), link))
+        except LookupError:
+            if link == links[-1] and not found:
+                raise
+
+    def order(one):
+        about = one[0]
+        usable = is_newer(about, entry, early) and numbers(about["app"]) <= numbers(VERSION)
+        return usable, version_order(about["version"])
+
+    return max(found, key=order)
 
 
 def fetch(link, target):
@@ -125,11 +179,6 @@ def unpack(data, folder, target):
                 raise ValueError("This zip is damaged or has a password") from None
 
 
-def is_link(folder):
-    # someone who makes a plugin may have linked their own folder here, that one is not ours to delete
-    return os.path.normcase(folder.resolve()) != os.path.normcase(folder.parent.resolve() / folder.name)
-
-
 class Store:
     def __init__(self):
         self.lock, self.checking = threading.Lock(), threading.Lock()
@@ -143,8 +192,8 @@ class Store:
 
     def newer(self, name):
         # the version it can be updated to
-        entry, found = host.entries.get(name), self.new.get(name, "")
-        return found if entry and numbers(found) > numbers(entry.about["version"]) else ""
+        entry, found = host.entries.get(name), self.new.get(name)
+        return found if entry and found and is_newer({"version": found}, entry, entry.wants_early) else ""
 
     def waiting(self):
         return [host.entries[i].about["name"] for i in list(self.new) if self.newer(i)]
@@ -170,10 +219,10 @@ class Store:
             if time.time() < self.limited:
                 return before  # no use to ask for the rest
             try:
-                about = published(entry.about["github"])
+                about, _ = newest(entry, entry.wants_early)
                 if about["id"] != entry.own_id:
                     return "", "Another plugin is at its GitHub link now"
-                newer = numbers(about["version"]) > numbers(entry.about["version"])
+                newer = is_newer(about, entry, entry.wants_early)
                 if newer and numbers(about["app"]) > numbers(VERSION):
                     return "", f"{about['version']} needs Awoovie {about['app']}"
                 return about["version"] if newer else "", ""
@@ -198,6 +247,39 @@ class Store:
         about = {"new": self.new, "errors": self.errors, "checked": self.checked, "limited": self.limited}
         media.write_json(self.file, {"app": VERSION, **about})
 
+    def early(self):
+        # the pre-release plugins that can be added now
+        if time.time() < self.limited:
+            raise LimitReached(self.limited)
+
+        def look(name):
+            link = f"{EARLY}/{name}"
+            try:
+                about = published(link)
+            except (LookupError, ValueError) as error:
+                log(f"Could not look at the pre-release plugin {name}", "warning", error, simple=False)
+                return None
+            shown = {k: about[k] for k in ("name", "version", "description", "app")}
+            fits = numbers(about["app"]) <= numbers(VERSION)
+            return {**shown, "id": full_id({**about, "github": link}), "link": link, "fits": fits}
+
+        try:
+            try:
+                names = read_github(EARLY, EARLY_LIST)
+            except LookupError:
+                raise LookupError("The list of pre-release plugins is not on GitHub right now") from None
+            if not isinstance(names, list):
+                raise ValueError(f"{EARLY_LIST} on GitHub could not be read")
+            with ThreadPoolExecutor(4) as pool:
+                found = [p for p in pool.map(look, map(str, names)) if p]
+        except LimitReached as error:
+            self.limited = error.until
+            self._keep()
+            raise
+        # one that comes with this version of the app is not early anymore
+        ours = {full_id(e.about) for e in list(host.entries.values()) if e.bundled}
+        return [p for p in found if p["id"] not in ours]
+
     def add(self, link):
         # from a repository, or from a link to a zip
         if github(link):
@@ -220,10 +302,11 @@ class Store:
         unpack(data, None, fresh)
         return read_manifest(fresh)
 
-    def _new(self, get, source):
+    def _new(self, get, origin):
         with self.lock:
             about, name = self._put(get, None)
-        log(f"Added the plugin {about['name']}", "done", source)
+            host.mark(name, "early", is_early(origin))
+        log(f"Added the plugin {about['name']}", "done", origin)
         return name
 
     def update(self, name):
@@ -231,10 +314,43 @@ class Store:
             entry = host.entry(name)
             if not entry.about["github"]:
                 raise ValueError("This plugin has no GitHub link to update from")
-            self._put(lambda fresh: fetch(entry.about["github"], fresh), entry)
+            early = entry.wants_early
+            link = newest(entry, True)[1] if early else sources(entry, False)[0]
+            self._put(lambda fresh: fetch(link, fresh), entry)
             self.new.pop(name, None)
             version = host.entries[name].about["version"]
         log(f"Updated the plugin {entry.about['name']} to {version}", "done")
+
+    def choose(self, name, early):
+        # the stable or the pre-release version of one that comes with the app
+        with self.lock:
+            entry = host.entry(name)
+            if not entry.bundled:
+                raise ValueError("Only plugins that come with Awoovie have both versions")
+            if early:
+                # when this fails it stays as it was
+                self._newest(entry, True)
+            host.mark(name, "pre_release", early)
+            self.new.pop(name, None)
+            self.errors.pop(name, None)
+            if not early:
+                self.checked = 0  # there can be a stable update that was not offered
+            if not early and entry.early:
+                host.drop_update(name)
+                try:
+                    self._newest(host.entry(name), False)
+                except Exception as error:
+                    log(f"Could not get the newest {entry.about['name']}", "warning", error)
+            self._keep()
+            entry = host.entry(name)
+        kind = "pre-release" if early else "stable"
+        log(f"{entry.about['name']} uses {kind} versions now", "done", entry.about["version"])
+        return entry
+
+    def _newest(self, entry, early):
+        about, link = newest(entry, early)
+        if is_newer(about, entry, early):
+            self._put(lambda fresh: fetch(link, fresh), entry)
 
     def _put(self, get, old):
         # get fills a folder and gives back the manifest, old is the one that gets updated
@@ -255,9 +371,9 @@ class Store:
                 # a newer zip of one that is here replaces it and keeps its settings
                 old = host.entries.get(name)
                 if old and old.on:
-                    if numbers(about["version"]) > numbers(old.about["version"]):
+                    if version_order(about["version"]) > version_order(old.about["version"]):
                         raise ValueError(f"{old.about['name']} is on. Turn it off first to replace it.")
-            if old and numbers(about["version"]) <= numbers(old.about["version"]):
+            if old and version_order(about["version"]) <= version_order(old.about["version"]):
                 raise ValueError(f"{old.about['name']} is here already, and this is not a newer version")
             target = old.folder if old and old.folder.parent == ADDED else ADDED / name
             if target.exists() and is_link(target):

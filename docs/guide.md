@@ -49,6 +49,14 @@ unless you turn off "Check for Updates Automatically" there, and "Check Now" alw
 plugin from a zip without a GitHub link, turn it off and add the newer zip. Its settings stay.
 Two plugins from different people can have the same name, look at who made them on the card.
 
+Under Pre-Release Plugins, "Show Plugins" lists new plugins for Awoovie that you can try early. "Install" adds
+one, and you turn it on in the list like any other. They are not confirmed to work with the stable version, and
+may become part of it in the future. When one does, it keeps its settings.
+
+Plugins that come with Awoovie have "Use Pre-Release Version" in their settings. It gets the version that is
+still being tested, with the same warning. When you turn it off, the plugin goes back to its stable version and
+keeps its settings. Pre-release versions have a number like 1.0.0-pre_release.
+
 **Third-party plugins are not made or checked by Awoovie. You use them at your own risk.** A plugin can do
 everything Awoovie can on this PC, and it sees what your visitors do. Only use plugins from people you trust,
 and restart Awoovie after you remove one that you don't trust anymore.

@@ -547,6 +547,11 @@ def plugin_add(data):
 
 
 @action
+def plugin_early(data):
+    return {"plugins": store.early()}
+
+
+@action
 def plugin_zip(data):
     return {"id": store.add_zip(str(data["zip"]))}
 
@@ -555,6 +560,13 @@ def plugin_zip(data):
 def plugin_update(data):
     store.update(data["id"])
     plugins_changed()
+
+
+@action
+def plugin_choose(data):
+    entry = store.choose(data["id"], bool(data["early"]))
+    plugins_changed()
+    return {"version": entry.about["version"], "early": entry.early}
 
 
 @action

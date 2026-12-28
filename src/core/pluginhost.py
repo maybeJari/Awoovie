@@ -2,6 +2,7 @@ import base64
 import html
 import importlib.util
 import json
+import os
 import posixpath
 import re
 import shutil
@@ -17,6 +18,7 @@ from core.settings import APP_DIR, DATA, SRC, VERSION, config, log, save_config
 # the ones that come with the app, and where added and updated ones go. See docs/plugins.md
 BUNDLED, ADDED = SRC / "plugins", APP_DIR / "plugins"
 MANIFEST = "plugin.json"
+EARLY_BRANCH = "pre-release"  # where versions that are not stable yet come from
 ICONS = {"icon.svg": "image/svg+xml", "icon.png": "image/png", "icon.webp": "image/webp"}
 # kind of setting: what it is when nobody has chosen anything
 KINDS = {"text": "", "password": "", "folder": "", "number": 0, "check": False, "choice": ""}
@@ -205,6 +207,12 @@ def numbers(version):
     return [int(n) for n in re.findall(r"\d+", version)]
 
 
+def version_order(version):
+    # 1.0.0-pre_release, then 1.0.0-pre_release.2, then 1.0.0 itself
+    main, _, pre = version.partition("-")
+    return numbers(main), not pre, numbers(pre)
+
+
 def github(link):
     # owner, repo, branch and folder, None when it is not a link to github
     m = GITHUB.fullmatch(link.strip())
@@ -240,8 +248,8 @@ def check_manifest(about):
         raise ValueError(f"id in {MANIFEST} may only have small letters, numbers and single dashes")
     if not text["name"].strip():
         raise ValueError(f"{MANIFEST} has no name")
-    if not re.fullmatch(r"\d+(\.\d+){0,3}", text["version"]):
-        raise ValueError(f"version in {MANIFEST} must look like 1.0.0")
+    if not re.fullmatch(r"\d+(\.\d+){0,3}(-pre_release(\.\d+)?)?", text["version"]):
+        raise ValueError(f"version in {MANIFEST} must look like 1.0.0 or 1.0.0-pre_release")
     if text["github"] and not github(text["github"]):
         raise ValueError(f"github in {MANIFEST} is not a link to GitHub")
     if not text["github"] and not text["author"].strip():
@@ -295,6 +303,11 @@ def read_manifest(folder):
         raise ValueError(f"{MANIFEST} could not be read") from None
 
 
+def is_link(folder):
+    # someone who makes a plugin may have linked their own folder here, that one is not ours to delete
+    return os.path.normcase(folder.resolve()) != os.path.normcase(folder.parent.resolve() / folder.name)
+
+
 def move(folder, target):
     # Windows can refuse this for a moment, for example while a virus scanner looks at the new files
     for _ in range(50):
@@ -303,6 +316,20 @@ def move(folder, target):
         except PermissionError:
             time.sleep(0.1)
     folder.replace(target)
+
+
+def discard(folder):
+    # moved away first, what is left when a file is in use would look like someone's own plugin
+    if folder.parent != ADDED or is_link(folder):
+        return
+    gone = ADDED / ".old"
+    shutil.rmtree(gone, ignore_errors=True)
+    try:
+        move(folder, gone)
+    except OSError as error:
+        log(f"Could not delete {folder.name}", "warning", error)
+        gone = folder
+    shutil.rmtree(gone, ignore_errors=True)
 
 
 class Entry:
@@ -321,6 +348,18 @@ class Entry:
     def on(self):
         # the ones that come with the app start out on, others wait until the owner says so
         return config["plugins"].get(self.id, {}).get("on", self.bundled)
+
+    @property
+    def early(self):
+        # whether this is a pre-release from Awoovie. Someone else's manifest could make that up.
+        if self.bundled:
+            return "-" in self.about["version"] or github(self.about["github"])[2] == EARLY_BRANCH
+        return config["plugins"].get(self.id, {}).get("early", False)
+
+    @property
+    def wants_early(self):
+        # one that comes with the app, but the owner chose its pre-release version
+        return self.bundled and config["plugins"].get(self.id, {}).get("pre_release", False)
 
     def text(self, name):
         try:
@@ -361,14 +400,36 @@ class Host:
                     log(f"The plugin in {folder.name} can't be used", "warning", error)
                     continue
                 # the app can bring a newer one than the last update did
-                if not old or numbers(about["version"]) > numbers(old.about["version"]):
+                if not old or version_order(about["version"]) > version_order(old.about["version"]):
                     entry = Entry(about, folder, bool(old))
                     found[entry.id] = entry
+            for entry in [e for e in found.values() if e.early and not e.bundled]:
+                if entry.own_id in found:
+                    self._now_bundled(entry, found)
             self.entries = found
             self._sort()
             for entry in list(self.entries.values()):
                 if entry.bundled or entry.on:
                     self.open(entry)
+
+    @staticmethod
+    def _now_bundled(entry, found):
+        # a pre-release plugin that comes with the app since this version, which goes on with what it had
+        new = entry.own_id
+        old_files, files = DATA / "plugins" / entry.id, DATA / "plugins" / new
+        try:
+            if old_files.is_dir() and not files.exists():
+                old_files.rename(files)
+        except OSError as error:
+            log(f"Could not move the files of {entry.about['name']}", "warning", error)
+            return
+        saved = config["plugins"].pop(entry.id)
+        del saved["early"]
+        config["plugins"].setdefault(new, saved)
+        save_config()
+        del found[entry.id]
+        discard(entry.folder)
+        log(f"{entry.about['name']} comes with Awoovie now", "done")
 
     @staticmethod
     def _is_update(old, folder):
@@ -643,6 +704,29 @@ class Host:
             self.entries[entry.id] = entry
             self._sort()
 
+    def mark(self, name, key, on):
+        with self.lock:
+            if on:
+                self._saved(name)[key] = True
+            else:
+                self._saved(name).pop(key, None)
+            save_config()
+
+    def drop_update(self, name):
+        # back to the version that came with the app
+        with self.lock:
+            old = self.entry(name)
+            folder = BUNDLED / old.own_id
+            entry = Entry(read_manifest(folder), folder, True)
+            self.stop_one(old)
+            self.mark(name, "updated", False)
+            self.open(entry)
+            if entry.on:
+                self.start_one(entry)
+            self.entries[name] = entry
+            self._sort()
+        discard(old.folder)
+
     def put_back(self, old):
         # its folder has to be there again before this
         with self.lock:
@@ -686,6 +770,8 @@ class Host:
                     ),
                     "on": entry.on,
                     "bundled": entry.bundled,
+                    "early": entry.early,
+                    "wants_early": entry.wants_early,
                     "error": entry.error,
                     "icon": icon_data(entry),
                     "settings": fields,

@@ -51,7 +51,7 @@ You can have more Python files next to `plugin.py`. Get them with `from .other i
 | --- | --- |
 | `id` | Needed. Small letters, numbers and single dashes, 30 at most. Never change it later. |
 | `name` | Needed. 40 characters at most. |
-| `version` | Needed. Numbers with dots, like `1.0.0`. An update must have a higher one. |
+| `version` | Needed. Numbers with dots, like `1.0.0`. An update must have a higher one. `1.0.0-pre_release` and `1.0.0-pre_release.2` come before `1.0.0`. |
 | `author` | Needed when there is no `github` |
 | `github` | Where updates come from. Can point to a folder: `https://github.com/name/repo/tree/main/plugins/guestbook` |
 | `description` | One sentence for the Plugins tab |
@@ -257,3 +257,6 @@ install it once from the link or the zip.
 
 They are in [src/plugins](../src/plugins) and are good examples. Requests is a small one with all parts, Movies is
 the smallest possible. To change one, open a pull request as [Contributing](../CONTRIBUTING.md) says.
+
+New ones start in [pre-release-plugins](../pre-release-plugins), where people can try them before they are part
+of the stable version.

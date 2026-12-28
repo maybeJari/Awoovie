@@ -1,12 +1,17 @@
 # Looks whether the plugins still fit the app, build.py runs it first. Plugins get updates of their own and
 # other people make them too, so what they use may not change. See core/plugin_api.py and docs/plugins.md
 import ast
+import json
 import re
 import sys
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent
 API = "core.plugin_api"
+# the ones that are not part of the stable version yet, the app gets them from this branch
+EARLY = SRC.parent / "pre-release-plugins"
+EARLY_LINK = "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins"
+PLACES = (SRC / "plugins", EARLY)
 # what plugin_api.py has to keep, add new things here as well
 PROMISED = """
 DATA Offline Pass Plugin Redirect Reply Request SITE account_names app_key app_key_fits app_setting
@@ -67,8 +72,8 @@ def check_python(problems):
     problems += [f"plugin_api.py lost {n}, plugins need it" for n in sorted(promised - (listed & made))]
     problems += [f"{n} is new in plugin_api.py, add it to plugin_check.py" for n in sorted(listed - promised)]
     inside = {p.stem for p in SRC.glob("*.py")} | {p.name for p in SRC.iterdir() if p.is_dir()}
-    for file in sorted((SRC / "plugins").rglob("*.py")):
-        name = file.relative_to(SRC).as_posix()
+    for file in sorted(f for place in PLACES for f in place.rglob("*.py")):
+        name = file.relative_to(SRC.parent).as_posix()
         for node in ast.walk(ast.parse(file.read_text("utf-8"))):
             if isinstance(node, ast.Import):
                 wrong = [a.name for a in node.names if a.name.split(".")[0] in inside]
@@ -85,14 +90,46 @@ def check_pages(problems):
     for folder, script, promised in (("website", "page.js", WEBSITE), ("app", "app.js", APP)):
         known, promised = names_in(folder), set(promised.split())
         problems += [f"pages/{folder} lost {n}, plugins need it" for n in sorted(promised - known)]
-        for file in sorted((SRC / "plugins").glob("*/" + script)):
-            name = file.relative_to(SRC).as_posix()
+        for file in sorted(f for place in PLACES for f in place.glob("*/" + script)):
+            name = file.relative_to(SRC.parent).as_posix()
             extra = sorted(used_by(file, known) - promised)
             problems += [f"{name} uses {n}, add it to plugin_check.py so it stays" for n in extra]
 
 
+def check_early(problems):
+    # what the app can't find, shows wrong or should not give to everyone
+    app = re.search(r'"(.+?)"', (SRC / "version.py").read_text("utf-8"))[1]
+    for file in sorted((SRC / "plugins").glob("*/plugin.json")):
+        version = json.loads(file.read_text("utf-8-sig")).get("version", "")
+        if "-" in version and "-" not in app:
+            problems.append(f"{file.parent.name} is {version}, a stable Awoovie needs a stable version of it")
+    if not EARLY.is_dir():
+        return
+    listed = json.loads((EARLY / "plugins.json").read_text("utf-8"))
+    folders = {f.name for f in EARLY.iterdir() if f.is_dir()}
+    problems += [f"{n} is in plugins.json but has no folder" for n in sorted(set(listed) - folders)]
+    problems += [f"{n} is not in pre-release-plugins/plugins.json" for n in sorted(folders - set(listed))]
+    for name in sorted(folders):
+        try:
+            about = json.loads((EARLY / name / "plugin.json").read_text("utf-8-sig"))
+        except (OSError, ValueError):
+            problems.append(f"plugin.json of {name} could not be read")
+            continue
+        if about.get("id") != name:
+            problems.append(f"The id of {name} has to be the same as its folder")
+        if about.get("github") != f"{EARLY_LINK}/{name}":
+            problems.append(f"github of {name} has to be {EARLY_LINK}/{name}")
+        if not re.fullmatch(r"\d+(\.\d+){0,3}-pre_release(\.\d+)?", str(about.get("version"))):
+            problems.append(
+                f"The version of {name} has to look like 1.0.0-pre_release or 1.0.0-pre_release.2"
+            )
+        if (SRC / "plugins" / name).exists():
+            problems.append(f"{name} is in src/plugins as well")
+
+
 def check():
     problems = []
+    check_early(problems)
     check_python(problems)
     check_pages(problems)
     return problems
