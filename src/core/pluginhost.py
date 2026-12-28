@@ -7,6 +7,7 @@ import re
 import shutil
 import sys
 import threading
+import time
 import urllib.parse
 import zlib
 from pathlib import Path
@@ -292,6 +293,16 @@ def read_manifest(folder):
         return check_manifest(json.loads((folder / MANIFEST).read_text("utf-8-sig")))
     except (OSError, UnicodeError, json.JSONDecodeError):
         raise ValueError(f"{MANIFEST} could not be read") from None
+
+
+def move(folder, target):
+    # Windows can refuse this for a moment, for example while a virus scanner looks at the new files
+    for _ in range(50):
+        try:
+            return folder.replace(target)
+        except PermissionError:
+            time.sleep(0.1)
+    folder.replace(target)
 
 
 class Entry:

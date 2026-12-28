@@ -20,6 +20,7 @@ from core.pluginhost import (
     full_id,
     github,
     host,
+    move,
     numbers,
     read_manifest,
 )
@@ -264,14 +265,14 @@ class Store:
             if target.exists() and not old:
                 raise ValueError(f"There is already a folder {name} in the plugins folder")
             if target.exists():
-                target.replace(kept)
+                move(target, kept)
             try:
-                fresh.replace(target)
+                move(fresh, target)
                 host.replace(about, target, bool(old and old.bundled))
             except Exception:
                 shutil.rmtree(target, ignore_errors=True)
                 if kept.exists():
-                    kept.replace(target)
+                    move(kept, target)
                 if old:
                     host.put_back(old)
                 raise
