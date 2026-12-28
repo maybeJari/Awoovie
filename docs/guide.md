@@ -47,6 +47,7 @@ To add a plugin, paste the link of its GitHub repository or a link to a zip file
 Choose Zip File. It stays off until you turn it on. The app looks for newer versions on GitHub once a day,
 unless you turn off "Check for Updates Automatically" there, and "Check Now" always looks. For a
 plugin from a zip without a GitHub link, turn it off and add the newer zip. Its settings stay.
+Each plugin is marked Stable, Pre-Release (for trying early) or Community (made by others).
 Two plugins from different people can have the same name, look at who made them on the card.
 
 Under Pre-Release Plugins, "Show Plugins" lists new plugins for Awoovie that you can try early. "Install" adds
@@ -57,7 +58,7 @@ Plugins that come with Awoovie have "Use Pre-Release Version" in their settings.
 still being tested, with the same warning. When you turn it off, the plugin goes back to its stable version and
 keeps its settings. Pre-release versions have a number like 1.0.0-pre_release.
 
-**Third-party plugins are not made or checked by Awoovie. You use them at your own risk.** A plugin can do
+**Community plugins are not made or checked by Awoovie. You use them at your own risk.** A plugin can do
 everything Awoovie can on this PC, and it sees what your visitors do. Only use plugins from people you trust,
 and restart Awoovie after you remove one that you don't trust anymore.
 

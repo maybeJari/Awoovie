@@ -72,6 +72,7 @@ function pluginCard(p) {
       el('a', { href: p.github, target: '_blank', rel: 'noopener', textContent: 'GitHub' }),
     );
   if (p.problem) line.append(` · ${p.problem}`);
+  const kind = p.early ? 'Pre-Release' : p.bundled ? 'Stable' : 'Community';
   const update = working(
     `Update to ${p.new}`,
     'Updating…',
@@ -99,7 +100,11 @@ function pluginCard(p) {
     el(
       'div',
       { className: 'pabout' },
-      el('b', { textContent: p.name }),
+      el(
+        'b',
+        { textContent: p.name },
+        el('span', { className: 'ptag ' + kind.toLowerCase(), textContent: kind }),
+      ),
       ...(p.description ? [el('span', { textContent: p.description })] : []),
       line,
       ...(p.bundled && !p.early
@@ -108,8 +113,8 @@ function pluginCard(p) {
             el('span', {
               className: 'thirdparty',
               textContent: p.early
-                ? 'Pre-release, not confirmed to work with the stable version.'
-                : 'Third-party, not made by Awoovie. Use at your own risk.',
+                ? 'Not confirmed to work with the stable version.'
+                : 'Not made or checked by Awoovie. Use at your own risk.',
             }),
           ]),
       ...(p.error ? [el('span', { className: 'bad', textContent: p.error })] : []),
@@ -119,7 +124,7 @@ function pluginCard(p) {
   );
 }
 const TRUST =
-  'This plugin is not made or checked by Awoovie, you use it at your own risk. ' +
+  'This is a community plugin. It is not made or checked by Awoovie, you use it at your own risk. ' +
   'It can do everything Awoovie can on this PC, and sees what your visitors do. ' +
   'Only use plugins from people you trust.';
 const EARLY =

@@ -57,7 +57,7 @@ permissions to pick.
 The Plugins tab in the app has a switch and the settings for each one. To add another, paste the link of its
 GitHub repository or a zip file under Add a Plugin, or choose a zip file on your PC.
 
-**Third-party plugins are not made or checked by Awoovie. You use them at your own risk.** A plugin can do
+**Community plugins are not made or checked by Awoovie. You use them at your own risk.** A plugin can do
 everything Awoovie can on your PC, so only use ones from people you trust.
 
 Want to make one? [Making a Plugin](docs/plugins.md) explains it, with an [example](docs/example-plugin)

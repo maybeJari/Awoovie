@@ -4,9 +4,9 @@ Everything on the website that is not the core is a plugin: Movies, Music, Jelly
 so on. Yours works the same way. A plugin is one folder with a `plugin.json`, and all other files are
 optional.
 
-> Third-party plugins are not made or checked by Awoovie, and people use them at their own risk. There is no
-> sandbox: a plugin can do everything Awoovie can on the PC of the person who installs it. Say clearly
-> what yours does, and never ask for more than it needs.
+> Plugins from others are marked Community. They are not made or checked by Awoovie, and people use them at
+> their own risk. There is no sandbox: a plugin can do everything Awoovie can on the PC of the person who
+> installs it. Say clearly what yours does, and never ask for more than it needs.
 
 ## Your first plugin
 
