@@ -33,8 +33,8 @@ from video import media
 
 # far more than a plugin needs, but the zip of its repository can have other things in it
 MOST_BYTES, MOST_FILES = 200_000_000, 3000
-# plugins that are not part of the stable version yet, and the file with the names of the new ones. The others
-# are pre-release versions of what comes with the app
+# plugins that are not part of the stable version yet, and the file with the names of their folders. Some are
+# pre-release versions of what comes with the app
 EARLY = f"https://github.com/maybeJari/Awoovie/tree/{EARLY_BRANCH}/pre-release-plugins"
 EARLY_LIST = "plugins.json"
 CHECK_AGE = 3600  # restarting the app is no reason to ask for every plugin again
@@ -196,6 +196,7 @@ class Store:
         self.new, self.errors = known.get("new", {}), known.get("errors", {})
         self.checked = known.get("checked", 0)
         self.limited = known.get("limited", 0)  # until when GitHub does not answer
+        self.names = known.get("names", [])  # the folders with pre-release plugins on GitHub
 
     def newer(self, name):
         # the version it can be updated to
@@ -203,6 +204,12 @@ class Store:
         if not entry or not found or entry.local:
             return ""
         return found if is_newer({"version": found}, entry, entry.wants_early) else ""
+
+    def has_early(self, name):
+        # whether someone can choose a pre-release version of it, or go back from one
+        entry = host.entry(name)
+        here = LOCAL / entry.own_id in host.local_folders()
+        return entry.bundled and (entry.wants_early or here or entry.own_id in self.names)
 
     def waiting(self):
         return [host.entries[i].about["name"] for i in list(self.new) if self.newer(i)]
@@ -244,6 +251,15 @@ class Store:
                 done = done and isinstance(error, (LookupError, ValueError))
                 return "", "Not found on GitHub" if isinstance(error, LookupError) else str(error)
 
+        try:
+            self._read_names()
+        except LimitReached as error:
+            self.limited = error.until
+        except LookupError:
+            self.names = []
+        except (RuntimeError, ValueError) as error:
+            done = False
+            log("Could not look for pre-release plugins", "warning", error, simple=False)
         with ThreadPoolExecutor(4) as pool:
             answers = dict(zip([e.id for e in asked], pool.map(look, asked)))
         self.new = {i: version for i, (version, _) in answers.items() if version}
@@ -254,7 +270,16 @@ class Store:
 
     def _keep(self):
         about = {"new": self.new, "errors": self.errors, "checked": self.checked, "limited": self.limited}
-        media.write_json(self.file, {"app": VERSION, **about})
+        media.write_json(self.file, {"app": VERSION, "names": self.names, **about})
+
+    def _read_names(self):
+        try:
+            names = read_github(EARLY, EARLY_LIST)
+        except LookupError:
+            raise LookupError("The list of pre-release plugins is not on GitHub right now") from None
+        if not isinstance(names, list):
+            raise ValueError(f"{EARLY_LIST} on GitHub could not be read")
+        self.names = [str(name) for name in names]
 
     def early(self):
         # the pre-release plugins that can be added now. One that comes with this app is not early anymore
@@ -285,14 +310,11 @@ class Store:
                 return None
 
         try:
-            try:
-                names = read_github(EARLY, EARLY_LIST)
-            except LookupError:
-                raise LookupError("The list of pre-release plugins is not on GitHub right now") from None
-            if not isinstance(names, list):
-                raise ValueError(f"{EARLY_LIST} on GitHub could not be read")
+            self._read_names()
+            self._keep()
+            ours = {e.own_id for e in list(host.entries.values()) if e.bundled}
             with ThreadPoolExecutor(4) as pool:
-                return [p for p in pool.map(look, map(str, names)) if p]
+                return [p for p in pool.map(look, [n for n in self.names if n not in ours]) if p]
         except LimitReached as error:
             self.limited = error.until
             self._keep()

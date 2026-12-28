@@ -56,9 +56,10 @@ Under Pre-Release Plugins, "Show Plugins" lists new plugins for Awoovie that you
 one, and you turn it on in the list like any other. They are not confirmed to work with the stable version, and
 may become part of it in the future. When one does, it keeps its settings.
 
-Plugins that come with Awoovie have "Use Pre-Release Version" in their settings. It gets the version that is
-still being tested, with the same warning. When you turn it off, the plugin goes back to its stable version and
-keeps its settings. Pre-release versions have a number like 1.0.0-pre_release.
+When there is a pre-release version of a plugin that comes with Awoovie, its settings have "Use Pre-Release
+Version". The app sees that when it looks for plugin updates. You get the version that is still being tested, with
+the same warning. When you turn it off, the plugin goes back to its stable version and keeps its settings.
+Pre-release versions have a number like 1.0.0-pre_release.
 
 **Community plugins are not made or checked by Awoovie. You use them at your own risk.** A plugin can do
 everything Awoovie can on this PC, and it sees what your visitors do. Only use plugins from people you trust,

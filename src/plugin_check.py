@@ -112,11 +112,7 @@ def check_early(problems):
     listed = json.loads((EARLY / "plugins.json").read_text("utf-8"))
     folders = {f.name for f in EARLY.iterdir() if f.is_dir()}
     problems += [f"{n} is in plugins.json but has no folder" for n in sorted(set(listed) - folders)]
-    ours = {n for n in folders if (SRC / "plugins" / n).is_dir()}
-    problems += [
-        f"{n} is not in pre-release-plugins/plugins.json" for n in sorted(folders - ours - set(listed))
-    ]
-    problems += [f"{n} comes with the app, take it out of plugins.json" for n in sorted(ours & set(listed))]
+    problems += [f"{n} is not in pre-release-plugins/plugins.json" for n in sorted(folders - set(listed))]
     for name in sorted(folders):
         try:
             about = json.loads((EARLY / name / "plugin.json").read_text("utf-8-sig"))
@@ -131,7 +127,7 @@ def check_early(problems):
             problems.append(
                 f"The version of {name} has to look like 1.0.0-pre_release or 1.0.0-pre_release.2"
             )
-        if name in ours:
+        if (SRC / "plugins" / name).is_dir():
             stable = json.loads((SRC / "plugins" / name / "plugin.json").read_text("utf-8-sig"))
             if numbers(str(about.get("version")).partition("-")[0]) <= numbers(stable["version"]):
                 problems.append(f"The pre-release of {name} is older than the stable one, raise or delete it")

@@ -131,8 +131,8 @@ const TRUST =
 const EARLY =
   'This plugin is not confirmed to work with the stable version of Awoovie. ' +
   'It may become part of the stable version in the future.';
-// the ones that come with the app have a stable and a pre-release version
-const hasBoth = (p) => p.bundled && !remote;
+// some that come with the app have a stable and a pre-release version
+const hasBoth = (p) => p.has_early && !remote;
 const warning = (p) => (p.early ? EARLY : TRUST);
 async function togglePlugin(p, on) {
   if (on && !p.bundled && !(await sure(`Turn On ${p.name}?`, warning(p), 'Turn On', false))) return;
@@ -269,7 +269,7 @@ function earlyRow(p) {
 $('pearlyshow').replaceWith(
   working('Show Plugins', 'Looking…', async () => {
     early = (await api('plugin_early')).plugins;
-    drawEarly();
+    await loadPlugins();
   }),
 );
 

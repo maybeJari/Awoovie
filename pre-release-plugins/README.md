@@ -7,13 +7,14 @@ Plugins that are not part of the stable version of Awoovie yet. The app reads th
 
 ## What is here now
 
-**VRChat Playback 1.3.0-pre_release** also works with Watch Together. Start a watch party, press the button for it
-in the player and choose "Copy VRChat Link for This Party". That link shows what the party is showing, also when
-someone pauses, skips or picks another video.
+**VRChat Playback** also works with Watch Together. Turn on "Watch Parties in VRChat" in its settings in the app.
+On the website, start a watch party and turn on "VRChat Watch Party" in the window of Watch Together. The link it
+copies shows what the party is showing, also when someone pauses, skips or picks another video. Turn it off to end
+it in VRChat, the party on the website goes on.
 
 - It is a live stream: everything arrives 10 to 15 seconds later, and a pause is a picture with a pause sign.
 - It needs an AVPro player and "Convert Originals While They Play" in the settings of Online Converter.
-- The link works as long as someone is in the party on the website. For the next party, copy a new one.
+- The link works as long as someone is in the party on the website. The next party has its own.
 - Videos from a Jellyfin and External are not shown.
 
 ## Trying your own changes
@@ -45,9 +46,9 @@ Copy its folder from `src/plugins` to here and change that copy, the stable one 
 - Set `version` to the one it is going to have with `-pre_release` after it. From `1.2.0` that is
   `1.3.0-pre_release`.
 
-Don't add it to `plugins.json`, that is only for new plugins. People get it when they turn on "Use Pre-Release
-Version" in its settings. When it is finished, put the changed files back in `src/plugins`, with the old `github`
-and the `version` without `-pre_release`, and delete the folder here.
+Add the name of the folder to `plugins.json` as well. "Use Pre-Release Version" only shows in the settings of plugins
+that are in it. When it is finished, put the changed files back in `src/plugins`, with the old `github`
+and the `version` without `-pre_release`, delete the folder here and take it out of `plugins.json`.
 
 ## Making one part of the stable version
 

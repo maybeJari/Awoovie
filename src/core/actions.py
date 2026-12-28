@@ -507,6 +507,7 @@ def _plugins(data):
     found = [p for p in host.overview(careful=away) if p["bundled"] or not away]
     for plugin in found:
         plugin["new"] = store.newer(plugin["id"])
+        plugin["has_early"] = store.has_early(plugin["id"])
         plugin["problem"] = store.errors.get(plugin["id"], "")
     return {
         "plugins": found,
