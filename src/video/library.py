@@ -19,7 +19,9 @@ changed = threading.Event()
 lookup = threading.Event()
 refresh_lock = threading.RLock()
 origins = media.Origins(DATA / "originals.json")
-converter = Converter(lambda: dict(config), log, lambda: conversion_done(), origins)
+converter = Converter(
+    lambda: dict(config), log, lambda: conversion_done(), origins, lambda cfg, path: for_file(cfg, path)
+)
 posters = Posters(DATA, SITE, lambda: config, log)
 intros = Intros(DATA / "intros.json", lambda: config, log)
 skipped = set(media.read_json(DATA / "skipped.json", []))  # deleted by user, don't auto convert again
@@ -97,6 +99,8 @@ def delete_unopened(items):
 
 
 latest = {"text": "", "time": 0, "lists": None}
+anime = {}  # the paths of anime files, and whether the website has subtitles for them
+SUBTITLES = "en"  # for anime that is not in this language
 file_key = str  # web.py gives the real one
 
 
@@ -134,6 +138,10 @@ def refresh():
             if item["episode"] is not None and find_intros:
                 item["intro"] = intros.of(path, str(files.get(item["file"], "")))
         host.tell("mark", found)
+        anime.clear()
+        for item, path in found:
+            if item["anime"]:
+                anime.update({p: bool(item["subs"]) for p in (path, str(files.get(item["file"], ""))) if p})
         listed = items + (pending if config["show_pending"] else [])
         public = [for_website(i) for i in listed if shown(i)]
         text = json.dumps(public)
@@ -142,6 +150,20 @@ def refresh():
             hosting.library_changed.set()
         latest.update(text=text, time=time.time(), lists=(items, pending))
         return items, pending
+
+
+def for_file(cfg, path):
+    # anime has a language of its own
+    if latest["lists"] is None:
+        refresh()
+    return {**cfg, "audio_language": cfg["anime_audio"] or cfg["audio_language"]} if path in anime else cfg
+
+
+def look_of(cfg, path, kind):
+    # the settings for playing it live, and the language of subtitles to draw into the picture. The website
+    # shows the ones of converted files by itself.
+    cfg = for_file(cfg, path)
+    return cfg, SUBTITLES if path in anime and not (kind == "m4s" and anime[path]) else ""
 
 
 def recent():

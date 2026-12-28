@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from video import media
 from video.converter import GPU_ENCODERS, find_gpu, wanted_audio
+from video.drawn import language
 
 SECONDS = 4  # length of one piece
 AHEAD, KEEP = 8, 20  # pieces to make in advance, and to keep in memory
@@ -104,8 +105,10 @@ def title(path):
 
 
 class Stream:
-    def __init__(self, cfg, path, kind, info, gpu, log):
+    def __init__(self, cfg, path, kind, info, gpu, log, drawn=None, choice=("", "")):
         self.kind = kind  # m4s for browsers, ts for everything else
+        self.drawn = drawn  # subtitles for in the picture
+        self.choice = choice  # the languages someone picked for audio and subtitles
         self.viewers = {}
         self.cfg, self.path, self.info, self.gpu, self.log = cfg, path, info, gpu, log
         self.changed = threading.Condition()
@@ -124,7 +127,7 @@ class Stream:
         args += ["-hwaccel", "auto"] if self.gpu else []
         if self.path.startswith("http://"):
             args += ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
-        args += ["-ss", str(start), "-i", self.path, "-map", f"0:{video['index']}"]
+        args += ["-ss", str(start), "-i", self.path]
         if self.gpu:
             args += ["-c:v", self.gpu, *GPU_ENCODERS[self.gpu](22)]
         else:
@@ -132,7 +135,14 @@ class Stream:
         if self.gpu in ("", "h264_nvenc"):
             args += ["-maxrate", f"{limit}M", "-bufsize", f"{limit * 2}M"]
         size = "scale='min(1920,iw)':'min(1080,ih)'"
-        args += ["-vf", f"{size}:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p"]
+        look = f"{size}:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p"
+        if self.drawn and "picture" in self.drawn:
+            both = f"[0:{video['index']}][0:s:{self.drawn['picture']}]overlay,{look}[v]"
+            args += ["-filter_complex", both, "-map", "[v]"]
+        else:
+            # they go by the time in the whole video, after a skip it counts from zero
+            text = f",setpts=PTS+{start}/TB,subtitles=subs.ass:fontsdir=fonts,setpts=PTS-{start}/TB"
+            args += ["-map", f"0:{video['index']}", "-vf", look + (text if self.drawn else "")]
         args += ["-profile:v", "high", "-bf", "0", "-g", "600"]
         args += ["-force_key_frames", f"expr:gte(t,n_forced*{SECONDS})"]
         number, track = wanted_audio(cfg, self.info)
@@ -156,6 +166,7 @@ class Stream:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            cwd=self.drawn.get("folder") if self.drawn else None,
             creationflags=media.NO_WINDOW,
         )
         threading.Thread(target=self._read, args=(self.process, self.run, number), daemon=True).start()
@@ -288,8 +299,10 @@ class Stream:
 
 
 class Streams:
-    def __init__(self, get_cfg, log):
+    def __init__(self, get_cfg, log, look_of=lambda cfg, path, kind: (cfg, ""), drawn=None):
         self.get_cfg, self.log = get_cfg, log
+        self.look_of, self.drawn = look_of, drawn
+        self.following = {}  # which video comes after this one
         self.items, self.lock = [], threading.Lock()
         self.probes = {}
         self.gpu = {}
@@ -311,15 +324,42 @@ class Streams:
             self.probes[path] = (stamp, found)
         return self.probes[path][1]
 
+    def _look(self, path, kind, info, choice, soon=False):
+        # its settings, and the subtitles to draw. Without a choice only when what people hear is another
+        # language. Not every episode has what someone chose for a series.
+        cfg, wanted = self.look_of(self.get_cfg(), path, kind)
+        audio, subtitles = choice
+        if audio in [language(s) for s in info["streams"] if s["codec_type"] == "audio"]:
+            cfg = {**cfg, "audio_language": audio}
+        if subtitles:
+            wanted = "" if subtitles == "off" else subtitles
+        elif language(wanted_audio(cfg, info)[1]) == wanted:
+            wanted = ""
+        if not wanted or not self.drawn:
+            return cfg, None
+        return cfg, (self.drawn.soon if soon else self.drawn.of)(path, info, wanted)
+
+    def prepare(self, path, kind, choice=("", "")):
+        # reading subtitles out of a big file takes a while, so that begins before someone needs them
+        try:
+            self._look(path, kind, self.info(path), choice, soon=True)
+        except (OSError, RuntimeError, ValueError):
+            pass  # it is said when it plays
+
+    def languages(self, path):
+        return self.drawn.languages(path, self.info(path))
+
     def details(self, path):
         info = self.info(path)
+        self.prepare(path, "m4s")
         audio = any(s["codec_type"] == "audio" for s in info["streams"])
         return {"duration": length(info), "seconds": SECONDS, "audio": audio}
 
     def playlist(self, path, viewer):
+        self.prepare(path, "ts")
         return self._playlist([(length(self.info(path)), "")], viewer)
 
-    def playlist_of(self, files, viewer):
+    def playlist_of(self, files, viewer, choice=("", "")):
         # several videos after each other, from (path, what their pieces start with)
         def measure(file):
             try:
@@ -332,6 +372,8 @@ class Streams:
             found = [f for f in pool.map(measure, files) if f]
         if not found:
             raise RuntimeError("None of these files can be played")
+        self.following.update({a[0]: b[0] for a, b in zip(files, files[1:])})
+        self.prepare(files[0][0], "ts", choice)
         return self._playlist(found, viewer)
 
     def _playlist(self, videos, viewer):
@@ -350,11 +392,14 @@ class Streams:
             self.gpu[cfg["ffmpeg"]] = find_gpu(cfg["ffmpeg"])
         return self.gpu[cfg["ffmpeg"]]
 
-    def get(self, path, kind, viewer, number):
-        cfg, info = self.get_cfg(), self.info(path)
+    def get(self, path, kind, viewer, number, choice=("", "")):
+        info = self.info(path)
+        cfg, drawn = self._look(path, kind, info, choice)
         gpu = self._encoder(cfg)
         with self.lock:
-            same = [s for s in self.items if s.path == path and s.kind == kind and not s.closed]
+            same = [
+                s for s in self.items if (s.path, s.kind, s.choice) == (path, kind, choice) and not s.closed
+            ]
             mine = next((s for s in same if viewer in s.viewers), None)
             same.sort(key=lambda s: s is not mine)
             # people watching the same part share one stream
@@ -369,8 +414,12 @@ class Streams:
                     if time.time() - old.used > 3:
                         self._leave(old, viewer)
                 self._make_room(max(1, int(cfg["max_streams"])))
-                stream = Stream(cfg, path, kind, info, gpu, self.log)
+                stream = Stream(cfg, path, kind, info, gpu, self.log, drawn, choice)
                 self.items.append(stream)
+                if path in self.following:
+                    threading.Thread(
+                        target=self.prepare, args=(self.following[path], kind, choice), daemon=True
+                    ).start()
                 using = {"": "the processor"}.get(gpu, gpu)
                 self.log(
                     f"Playing {title(path)}", "watch", f"Converting it live with {using}", simple=kind == "ts"

@@ -37,6 +37,7 @@ __all__ = [
     "hosted_link",
     "is_intro",
     "lang_code",
+    "languages_of",
     "library_items",
     "mark_opened",
     "original_of",
@@ -242,19 +243,25 @@ def converts_live():
     return web.live()
 
 
-def playlist_of(files, viewer):
+def languages_of(path):
+    # what there is to choose from: {"audio": ["ja", "en"], "subtitles": ["en"]}, "und" is an unknown one
+    return web.streams.languages(path)
+
+
+def playlist_of(files, viewer, audio="", subtitles=""):
     # several videos after each other, from (path, what the names of their pieces start with)
-    return web.streams.playlist_of(files, viewer)
+    return web.streams.playlist_of(files, viewer, (audio, subtitles))
 
 
-def stream_piece(path, viewer, number, original="", wait=25):
-    # one piece for a playlist. The original is for getting the episodes after it ready
+def stream_piece(path, viewer, number, original="", wait=25, audio="", subtitles=""):
+    # one piece for a playlist. The original is for getting the episodes after it ready. Audio and subtitles
+    # are languages, the subtitles are drawn into the picture and can also be "off"
     web.watching(original or path)
     # others may still be at the end of the video before, players have enough to wait for them
     end = time.time() + wait
     while True:
         try:
-            stream = web.streams.get(path, "ts", viewer, number)
+            stream = web.streams.get(path, "ts", viewer, number, (audio, subtitles))
             break
         except Busy:
             if time.time() > end:

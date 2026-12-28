@@ -65,6 +65,7 @@ DEFAULTS = {
     "settle_minutes": 5,
     "extensions": ".mkv,.avi,.ts,.mov,.mp4",
     "audio_language": "",
+    "anime_audio": "ja",
     "crf": 20,
     "preset": "veryfast",
     "max_mbps": 15,

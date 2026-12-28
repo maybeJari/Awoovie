@@ -864,6 +864,7 @@ const FIELDS = [
   ['settle_minutes', 'Wait After Last Change (Minutes)', 'number'],
   ['extensions', 'File Types'],
   ['audio_language', 'Preferred Audio (e.g. en, ja)'],
+  ['anime_audio', 'Preferred Audio for Anime (e.g. ja, en)'],
   ['crf', 'Quality (CRF, Lower = Better)', 'number', [0, 51]],
   ['preset', 'Encoder Speed'],
   ['use_gpu', 'Use the Graphics Card When Possible', 'check'],

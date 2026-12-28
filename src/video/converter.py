@@ -23,6 +23,8 @@ LOW_PRIORITY = 0x00004000 if os.name == "nt" else 0
 TEXT_SUBS = {"subrip", "ass", "ssa", "mov_text", "webvtt", "text"}
 IMAGE_SUBS = {"hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"}
 EXTERNAL_SUBS = {".srt", ".ass", ".ssa", ".vtt"}
+# tracks that don't have everything people say
+PARTLY = re.compile(r"\b(signs?|songs?|forced|karaoke|commentary)\b", re.I)
 
 
 def decode_text(raw):
@@ -117,8 +119,8 @@ def find_gpu(ffmpeg):
 
 
 class Converter:
-    def __init__(self, get_cfg, log, on_change, origins):
-        self.origins = origins
+    def __init__(self, get_cfg, log, on_change, origins, for_file=lambda cfg, path: cfg):
+        self.origins, self.for_file = origins, for_file
         self.get_cfg, self.log, self.on_change = get_cfg, log, on_change
         self.jobs = []
         self.lock = threading.Condition()
@@ -237,7 +239,7 @@ class Converter:
             raise FfmpegError(errors.read_text("utf-8", "replace")[-400:] or f"ffmpeg exit code {code}")
 
     def _convert(self, job):
-        cfg = self.get_cfg()
+        cfg = self.for_file(self.get_cfg(), job["path"])
         source = Path(job["path"])
         streams = probe(cfg, source)
         video = next((s for s in streams["streams"] if s["codec_type"] == "video"), None)
@@ -286,7 +288,8 @@ class Converter:
                 if not output.exists():
                     self._encode(cfg, job, source, streams, video, burn, output, work, [])
             used = {}
-            for sub in subs:
+            # the first of a language is the one people see
+            for sub in sorted(subs, key=lambda s: s.get("partly", False)):
                 if sub["file"] and not burn:
                     tag = sub["lang"] + (".forced" if sub["forced"] else "")
                     used[tag] = used.get(tag, 0) + 1
@@ -323,6 +326,7 @@ class Converter:
                 "file": None,
                 "forced": bool(stream.get("disposition", {}).get("forced")),
                 "number": number,
+                "partly": bool(PARTLY.search(stream.get("tags", {}).get("title", ""))),
             }
             if codec in TEXT_SUBS:
                 target = work / f"embedded{number}.srt"

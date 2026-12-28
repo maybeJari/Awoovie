@@ -15,7 +15,7 @@ EARLY_LINK = "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-
 PROMISED = """
 DATA Offline Pass Plugin Redirect Reply Request SITE account_names app_key app_key_fits app_setting
 codec_name converts_live ffmpeg file_id file_link find_original has_hosting home_address hosted_link
-is_intro lang_code library_items mark_opened original_of own_link path_of plain playlist_of plays_directly
+is_intro lang_code languages_of library_items mark_opened original_of own_link path_of plain playlist_of plays_directly
 poster_file posters probe read_json refresh_library resolution run server_address share_address shown
 stream_piece upload_soon video_link website_address write_json
 """

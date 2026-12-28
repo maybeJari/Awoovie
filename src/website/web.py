@@ -24,6 +24,7 @@ from video.library import (
 from website.places import Places
 from core.pluginhost import Pass, host
 from core.settings import DATA, config, log
+from video.drawn import Drawn
 from video.streams import Streams, spent
 from core.templates import control_page
 
@@ -81,7 +82,12 @@ def live():
     return host.value("converter", "live", False)
 
 
-streams = Streams(lambda: {**config, "max_streams": host.value("converter", "max_streams", 1)}, log)
+streams = Streams(
+    lambda: {**config, "max_streams": host.value("converter", "max_streams", 1)},
+    log,
+    library.look_of,
+    Drawn(DATA / "subtitles", lambda: config, log),
+)
 places = Places(DATA / "places.json")
 
 
@@ -116,7 +122,7 @@ def make_link(wanted, user, use):
     shared = shared_video(wanted, user)
     name = shared.name if shared else "index.m3u8"
     if name == "index.m3u8" and (not shared or shared.order == ("host",)):
-        original(wanted, user)
+        streams.prepare(original(wanted, user), "ts")
     return shared and shared.link() or links.stream(wanted, user, name, use)
 
 
@@ -187,6 +193,7 @@ ADMIN_SETTINGS = {
     "auto_convert",
     "settle_minutes",
     "audio_language",
+    "anime_audio",
     "crf",
     "max_mbps",
     "use_gpu",
