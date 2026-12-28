@@ -1,0 +1,16 @@
+{
+  "id": "together",
+  "name": "Watch Together",
+  "version": "1.2.0-pre_release",
+  "author": "Awoovie",
+  "description": "Watch parties that play, pause and skip at the same moment for everyone.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins/together",
+  "app": "1.3.0",
+  "settings": [
+    {
+      "key": "guests",
+      "type": "check",
+      "label": "Invite Links Work Without an Account"
+    }
+  ]
+}

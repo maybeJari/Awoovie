@@ -22,6 +22,15 @@ it in VRChat, the party on the website goes on.
 - The link works as long as someone is in the party on the website. The next party has its own.
 - Videos from a Jellyfin and External are not shown.
 
+**Watch Together** can also let people in who have no account. Turn on "Invite Links Work Without an Account" in its
+settings in the app. The invite link of a watch party then opens a page where they type a name and watch along.
+
+- Everyone who gets the link can join, up to 20 guests in a party. Each party has its own link, which stops working
+  when the party ends.
+- Guests only see what the party is watching, not the library. They can play, pause and skip, but not pick a video.
+- When everyone with an account has left, the party ends after two minutes.
+- Turning the setting off sends all guests away. Videos from a Jellyfin are not shown to them.
+
 ## Trying your own changes
 
 When this folder is next to `Awoovie.exe`, Settings has "Development Mode" under Advanced. While it is on, the
@@ -42,7 +51,7 @@ somewhere else. Don't add it when you commit.
    `https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins/guestbook`,
    and `app` to the oldest version of Awoovie it works with.
 3. Set `version` to `1.0.0-pre_release`. The next ones are `1.0.0-pre_release.2`, `1.0.0-pre_release.3` and so on.
-4. Add the name of the folder to [plugins.json](plugins.json): `["vrchat", "guestbook"]`
+4. Add the name of the folder to [plugins.json](plugins.json): `["together", "vrchat", "guestbook"]`
 5. Run `python src/plugin_check.py`. It says what is not right.
 6. Push it to the `pre-release` branch. It needs no build and no release.
 

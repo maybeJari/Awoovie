@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#0b0d12" />
+    <title>Watch Party · {{name}}</title>
+    <meta property="og:title" content="Watch Party" />
+    <meta property="og:site_name" content="{{name}}" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0d12;
+        --card: #161922;
+        --line: #2b3040;
+        --text: #eceef4;
+        --dim: #9aa2b5;
+        --accent: #8b7bff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        color: var(--text);
+        background: var(--bg);
+        font:
+          16px/1.45 system-ui,
+          'Segoe UI',
+          sans-serif;
+      }
+      .card {
+        width: min(380px, calc(100% - 40px));
+        padding: 32px 28px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 22px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 24px;
+      }
+      p {
+        margin: 0 0 20px;
+        color: var(--dim);
+      }
+      label {
+        display: block;
+        margin-bottom: 14px;
+        font-size: 13px;
+        color: var(--dim);
+      }
+      label input {
+        display: block;
+        width: 100%;
+        margin-top: 6px;
+        padding: 12px 14px;
+        font: inherit;
+        font-size: 16px;
+        color: var(--text);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      button,
+      select {
+        min-height: 40px;
+        padding: 8px 14px;
+        font: inherit;
+        color: var(--text);
+        background: #262a38;
+        border: 0;
+        border-radius: 10px;
+        cursor: pointer;
+      }
+      .card button {
+        width: 100%;
+        font-weight: 600;
+      }
+      button.primary {
+        color: #0b0d12;
+        background: var(--accent);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        background: #000;
+      }
+      #stage header {
+        display: flex;
+        gap: 4px 16px;
+        flex-wrap: wrap;
+        padding: 10px 16px;
+        background: var(--card);
+      }
+      #title {
+        font-weight: 600;
+      }
+      #people {
+        color: var(--dim);
+      }
+      #screen {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+      }
+      video {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #note {
+        position: absolute;
+        left: 50%;
+        top: 16px;
+        max-width: calc(100% - 32px);
+        transform: translateX(-50%);
+        padding: 8px 14px;
+        text-align: center;
+        background: #161922e6;
+        border-radius: 10px;
+      }
+      #tap {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+      }
+      #controls {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+        padding: 10px 16px max(10px, env(safe-area-inset-bottom));
+        background: var(--card);
+      }
+      #controls input {
+        accent-color: var(--accent);
+      }
+      #bar {
+        flex: 1 1 200px;
+        min-width: 0;
+      }
+      #volume {
+        width: 90px;
+      }
+      #time {
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+        color: var(--dim);
+      }
+    </style>
+  </head>
+  <body data-state="{{ended}}">
+    <form class="card" id="door">
+      <h1>Watch Party</h1>
+      <p>You are invited to watch together on {{name}}. No account needed.</p>
+      <label>Your Name<input id="name" maxlength="20" autocomplete="nickname" required /></label>
+      <button class="primary">Join</button>
+    </form>
+    <div class="card" id="over" hidden>
+      <h1>Watch Party</h1>
+      <p id="why">This watch party has ended, or the link is not right.</p>
+      <button id="again">Try Again</button>
+    </div>
+    <div id="stage" hidden>
+      <header><span id="title"></span><span id="people"></span></header>
+      <div id="screen">
+        <video id="video" playsinline></video>
+        <div id="note" role="status" hidden></div>
+        <button id="tap" class="primary" hidden>Press to Watch</button>
+      </div>
+      <div id="controls">
+        <button id="toggle">Play</button>
+        <button id="minus" aria-label="Back 10 Seconds">−10</button>
+        <button id="plus" aria-label="Forward 10 Seconds">+10</button>
+        <input id="bar" type="range" min="0" max="1" step="1" value="0" aria-label="Position" />
+        <span id="time"></span>
+        <input id="volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume" />
+        <select id="subs" aria-label="Subtitles" hidden></select>
+        <button id="full">Fullscreen</button>
+      </div>
+    </div>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const video = $('video'),
+        base = location.pathname.replace(/\/+$/, '');
+      // who this page is, only the server and this page know it
+      const viewer = [...crypto.getRandomValues(new Uint8Array(8))]
+        .map((n) => n.toString(16).padStart(2, '0'))
+        .join('');
+      const NATIVE_HLS = 'webkitShowPlaybackTargetPicker' in video || !window.MediaSource;
+      let room = null,
+        live = null,
+        dragging = false;
+
+      function over(text) {
+        room = null;
+        live?.stop();
+        video.pause();
+        video.removeAttribute('src');
+        $('door').hidden = $('stage').hidden = true;
+        $('over').hidden = false;
+        if (text) $('why').textContent = text;
+      }
+      let hiding;
+      function note(text, stay) {
+        clearTimeout(hiding);
+        $('note').textContent = text;
+        $('note').hidden = !text;
+        if (text && !stay) hiding = setTimeout(() => ($('note').hidden = true), 4000);
+      }
+      async function tell(what, data = {}) {
+        const r = await fetch(`${base}/${what}`, {
+          method: 'POST',
+          body: new URLSearchParams({ viewer, ...data }),
+        });
+        if (!r.ok) throw Object.assign(new Error('That did not work. Try again.'), { gone: r.status === 404 });
+        return r.json();
+      }
+
+      // ---- the video
+
+      // an original that the server converts piece by piece
+      class Live {
+        constructor(folder) {
+          this.folder = folder;
+          this.stopped = false;
+          this.source = new MediaSource();
+          this.link = URL.createObjectURL(this.source);
+          this.source.onsourceopen = () => {
+            this.source.onsourceopen = null;
+            URL.revokeObjectURL(this.link);
+            this.run().catch((e) => this.stopped || failed(e.busy));
+          };
+          video.src = this.link;
+        }
+        async get(name) {
+          for (let tries = 0; ; tries++) {
+            this.request = new AbortController();
+            const { signal } = this.request;
+            const r = await fetch(this.folder + name, { signal }).catch((e) => ({ error: e }));
+            if (r.ok) return r;
+            if (this.stopped || r.error?.name === 'AbortError') throw r.error || new Error();
+            if (tries === 5) throw Object.assign(new Error(), { busy: r.status === 503 });
+            await new Promise((done) => setTimeout(done, 1000 * (tries + 1)));
+          }
+        }
+        async change(action) {
+          if (this.stopped) throw new Error();
+          const done = new Promise((ok) => this.buffer.addEventListener('updateend', ok, { once: true }));
+          action();
+          await done;
+        }
+        end() {
+          const b = this.buffer.buffered,
+            at = video.currentTime;
+          for (let i = 0; i < b.length; i++) if (b.start(i) <= at + 0.3 && b.end(i) > at) return b.end(i);
+          return at;
+        }
+        async run() {
+          const list = await (await this.get('index.m3u8')).text();
+          let end = 0;
+          const ends = [...list.matchAll(/#EXTINF:([\d.]+)/g)].map((m) => (end += Number(m[1])));
+          const first = await (await this.get('init.m4s')).arrayBuffer();
+          if (this.stopped) return;
+          this.source.duration = end;
+          const sound = new TextDecoder('latin1').decode(first).includes('mp4a');
+          this.buffer = this.source.addSourceBuffer(
+            `video/mp4; codecs="avc1.64002a${sound ? ',mp4a.40.2' : ''}"`,
+          );
+          await this.change(() => this.buffer.appendBuffer(first));
+          video.onseeking = () => this.request.abort();
+          let before = -1;
+          while (!this.stopped) {
+            const loaded = this.end();
+            let next = ends.findIndex((e) => e > loaded + 0.3);
+            if (next >= 0 && next === before && loaded > video.currentTime) next++;
+            const all = next < 0 || next >= ends.length;
+            if (all || loaded - video.currentTime > 30) {
+              if (all && this.source.readyState === 'open') this.source.endOfStream();
+              await new Promise((done) => setTimeout(done, 500));
+              continue;
+            }
+            let data;
+            try {
+              data = await (await this.get(next + '.m4s')).arrayBuffer();
+            } catch (e) {
+              if (e.name === 'AbortError' && !this.stopped) continue;
+              throw e;
+            }
+            before = next;
+            const old = video.currentTime - 30;
+            if (this.buffer.buffered.length && this.buffer.buffered.start(0) < old)
+              await this.change(() => this.buffer.remove(0, old));
+            if (data.byteLength) await this.change(() => this.buffer.appendBuffer(data));
+          }
+        }
+        stop() {
+          this.stopped = true;
+          this.request?.abort();
+          video.onseeking = null;
+        }
+      }
+      function failed(busy) {
+        note(
+          busy
+            ? 'The server is converting for others. Press Play to try again.'
+            : 'This video could not be played. Press Play to try again.',
+          true,
+        );
+        room.shown = ''; // the next press loads it again
+      }
+      function load() {
+        live?.stop();
+        live = null;
+        room.shown = room.video;
+        video.replaceChildren();
+        drawSubs();
+        $('controls').hidden = !room.video;
+        if (!room.video) {
+          video.removeAttribute('src');
+          video.load();
+          return note(room.problem, true);
+        }
+        note('');
+        const at = place();
+        video.onloadedmetadata = () => (video.currentTime = Math.min(at, Math.max(0, video.duration - 1)));
+        const folder = `${base}/live/${viewer}/${room.video}/`;
+        if (!room.live) video.src = `${base}/video?` + new URLSearchParams({ viewer, file: room.video });
+        else if (NATIVE_HLS) video.src = folder + 'index.m3u8';
+        else live = new Live(folder);
+        if (room.playing) start();
+      }
+      const start = () =>
+        video.play().then(
+          () => ($('tap').hidden = true),
+          (e) => e.name === 'NotAllowedError' && ($('tap').hidden = false),
+        );
+      video.onerror = () => room?.video && !live && video.getAttribute('src') && failed();
+      $('tap').onclick = start;
+
+      function toVtt(text) {
+        const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+        return /^WEBVTT/.test(lines)
+          ? lines
+          : 'WEBVTT\n\n' + lines.replace(/(\d+:\d\d:\d\d),(\d{3})/g, '$1.$2');
+      }
+      function drawSubs() {
+        $('subs').hidden = !room.subtitles.length;
+        $('subs').replaceChildren(
+          new Option('No Subtitles', ''),
+          ...room.subtitles.map((label, i) => new Option(label, i)),
+        );
+      }
+      $('subs').onchange = async () => {
+        const number = $('subs').value,
+          file = room.video;
+        video.replaceChildren();
+        if (!number) return;
+        const r = await fetch(`${base}/subtitles?` + new URLSearchParams({ viewer, file, number }));
+        if (!r.ok || room?.video !== file || $('subs').value !== number) return;
+        const track = document.createElement('track');
+        track.src = URL.createObjectURL(new Blob([toVtt(await r.text())], { type: 'text/vtt' }));
+        video.append(track);
+        track.track.mode = 'showing';
+      };
+
+      // ---- staying where the others are
+
+      const place = () => room.at + (room.playing && !room.held ? (performance.now() - room.got) / 1000 : 0);
+      function apply(state) {
+        if (!room || state.mark < room.mark) return;
+        const news = room.mark && state.mark > room.mark;
+        Object.assign(room, state, { got: performance.now() });
+        if (news && state.note && !state.mine) note(state.note);
+        $('title').textContent = room.title;
+        $('people').textContent = room.people.join(', ');
+        if (room.shown !== room.video || room.told === undefined) {
+          room.told = 0;
+          load();
+        }
+        follow();
+      }
+      const speed = (rate) => video.playbackRate !== rate && (video.playbackRate = rate);
+      function follow() {
+        if (!room) return;
+        draw();
+        if (!room.video || !video.duration) return;
+        const at = place(),
+          late = at - video.currentTime,
+          waited = performance.now() - room.sought;
+        if (at >= video.duration - 1) return;
+        if (room.held || !room.playing) {
+          if (!video.paused) video.pause();
+          speed(1);
+          if (Math.abs(late) > 0.3 && !video.seeking) video.currentTime = at;
+          else if (room.held && video.readyState >= 3 && !video.seeking && room.told !== room.mark) {
+            room.told = room.mark;
+            tell('ready', { mark: room.mark }).then(apply, () => {});
+          }
+          return;
+        }
+        if (video.paused && !video.ended && $('tap').hidden) start();
+        if (video.seeking || video.readyState < 3) return;
+        if (Math.abs(late) > 4) {
+          if (waited < 3000) return;
+          // loading took a while the last time, so aim a bit further
+          room.lead = waited < 30000 ? Math.min(12, Math.max(0, room.lead + late)) : 0;
+          room.sought = performance.now();
+          video.currentTime = Math.min(video.duration - 1, at + room.lead);
+        } else speed(Math.abs(late) < 0.12 ? 1 : 1 + Math.max(-0.08, Math.min(0.08, late * 0.15)));
+      }
+      setInterval(follow, 1000);
+      for (const name of ['canplay', 'seeked', 'loadedmetadata']) video.addEventListener(name, follow);
+
+      async function listen(mine) {
+        for (let lost = 0; room === mine; ) {
+          const query = new URLSearchParams({ viewer, have: mine.mark });
+          const r = await fetch(`${base}/news?${query}`, { cache: 'no-store' }).catch(() => ({}));
+          if (room !== mine) return;
+          if (r.ok) {
+            lost = 0;
+            apply(await r.json());
+          } else if (r.status === 404) return over('This watch party has ended.');
+          else if (++lost > 10) return over('Lost the connection to the watch party.');
+          else await new Promise((done) => setTimeout(done, 1500));
+        }
+      }
+      // what someone did here, for everyone
+      async function change(what) {
+        if (!room?.video) return;
+        const mine = room;
+        const wanted = { at: Math.max(0, place()), playing: room.playing, ...what };
+        Object.assign(room, wanted, { got: performance.now() });
+        if (!room.shown) load();
+        follow();
+        try {
+          const state = await tell('set', wanted);
+          if (room === mine) apply(state);
+        } catch (e) {
+          if (room === mine) note(e.message);
+        }
+      }
+
+      // ---- the page
+
+      const clock = (s) => {
+        const [h, m, rest] = [Math.floor(s / 3600), Math.floor(s / 60) % 60, String(Math.floor(s % 60))];
+        return (h ? `${h}:${String(m).padStart(2, '0')}` : m) + ':' + rest.padStart(2, '0');
+      };
+      function draw() {
+        $('toggle').textContent = room.playing ? 'Pause' : 'Play';
+        if (room.held && room.video) note('Waiting for everyone to load', true);
+        else if ($('note').textContent.startsWith('Waiting for')) note('');
+        if (dragging || !video.duration) return;
+        $('bar').max = Math.floor(video.duration);
+        $('bar').value = video.currentTime;
+        $('time').textContent = `${clock(video.currentTime)} / ${clock(video.duration)}`;
+      }
+      const toggle = () => ($('tap').hidden ? change({ playing: room.shown ? !room.playing : true }) : start());
+      const jump = (to) => change({ at: Math.max(0, Math.min((video.duration || 1) - 1, to)) });
+      $('toggle').onclick = video.onclick = toggle;
+      $('minus').onclick = () => jump(video.currentTime - 10);
+      $('plus').onclick = () => jump(video.currentTime + 10);
+      $('bar').oninput = () => {
+        dragging = true;
+        $('time').textContent = `${clock($('bar').value)} / ${clock(video.duration || 0)}`;
+      };
+      $('bar').onchange = () => {
+        dragging = false;
+        jump(Number($('bar').value));
+      };
+      $('volume').oninput = () => (video.volume = Number($('volume').value));
+      $('full').onclick = () => {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if ($('stage').requestFullscreen) $('stage').requestFullscreen().catch(() => {});
+        else video.webkitEnterFullscreen?.(); // iphone
+      };
+      addEventListener('keydown', (e) => {
+        if (!room || e.target.closest('input, select, button')) return;
+        const does = {
+          ' ': toggle,
+          ArrowLeft: () => jump(video.currentTime - 10),
+          ArrowRight: () => jump(video.currentTime + 10),
+          f: () => $('full').click(),
+        }[e.key];
+        if (!does) return;
+        e.preventDefault();
+        does();
+      });
+      addEventListener('pagehide', () => {
+        if (room) navigator.sendBeacon(`${base}/leave`, new URLSearchParams({ viewer }));
+      });
+      addEventListener('pageshow', (e) => e.persisted && location.reload());
+      $('again').onclick = () => location.reload();
+      try {
+        $('name').value = localStorage.getItem('guest-name') || '';
+      } catch {
+        // not allowed in some private windows
+      }
+      $('door').onsubmit = async (e) => {
+        e.preventDefault();
+        const name = $('name').value.trim(),
+          button = e.submitter;
+        if (!name) return;
+        try {
+          localStorage.setItem('guest-name', name);
+        } catch {
+          // the same
+        }
+        if (button) button.disabled = true;
+        try {
+          const state = await tell('join', { name });
+          room = { mark: 0, sought: 0, lead: 0, shown: null };
+          $('door').hidden = true;
+          $('stage').hidden = false;
+          apply(state);
+          listen(room);
+        } catch (problem) {
+          over(problem.gone ? '' : 'You could not join. The party may be full.');
+        }
+      };
+      if (document.body.dataset.state) over();
+      // someone with an account who is signed in goes to the party on the website
+      else
+        fetch('/web/status', { cache: 'no-store' }).then(
+          (r) => r.ok && location.replace('/#together/' + base.split('/')[2]),
+          () => {},
+        );
+    </script>
+  </body>
+</html>

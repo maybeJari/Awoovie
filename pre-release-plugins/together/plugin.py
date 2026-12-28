@@ -1,0 +1,90 @@
+from core.plugin_api import Plugin, home_address, library_items, shown, website_address
+
+from .guests import Guests, item_at, place_of
+from .rooms import Rooms
+
+
+class Together(Plugin):
+    beacons = ("leave",)
+    outside = ("/party/",)  # for people without an account, only while the owner allows that
+
+    def setup(self):
+        self.rooms = Rooms(self.log)
+
+    def stop(self):
+        self.rooms = Rooms(self.log)
+
+    def settings_changed(self):
+        if not self.setting("guests"):
+            self.rooms.drop_guests()
+
+    def visit(self, request):
+        return Guests(self).answer(request)
+
+    def _told(self, state, request):
+        # what the page of someone with an account gets, with the link for people who have none
+        if not self.setting("guests") or not item_at(state["file"]):
+            return state
+        site = website_address()
+        if not site.startswith("https://"):
+            site = home_address() or request.base  # only people at home can open it then
+        return {**state, "invite": f"{site}/party/{state['id']}/{self.rooms.key(state['id'])}"}
+
+    def _shared(self, wanted, user):
+        # a video that another plugin brings along, like one in a Jellyfin
+        found = self.host.ask("video", wanted, user)
+        return found.item if found else None
+
+    def _title(self, wanted, user):
+        # empty when it is not there, or not for this user
+        items = [i for part in library_items() for i in part if place_of(i) == wanted and shown(i)]
+        if not items:
+            items = [found[1] for found in [self._shared(wanted, user)] if found]
+        if not items:
+            return ""
+        i = items[0]
+        number = f" S{i['season']:02}E{i['episode']:02}" if i["season"] is not None and i["episode"] else ""
+        return i["title"] + number
+
+    def status(self, user):
+        found = []
+        for room in self.rooms.open_rooms():
+            title = self._title(room["file"], user)
+            if title:
+                found.append({"id": room["id"], "people": room["people"], "title": title})
+        return found
+
+    def web(self, request):
+        rooms, user = self.rooms, request.user
+        wanted, _, do = request.path.partition("/")
+        data = request.query if request.body is None else request.body
+        do = do if request.body is not None else ""
+        viewer = str(data.get("viewer", ""))[:40]
+        file = str(data.get("file", ""))
+        if file and not self._title(file, user):
+            raise LookupError("This video is not here anymore")
+        at, playing = min(max(0.0, float(data.get("at", 0))), 1e6), data.get("playing") is True
+        if wanted == "start" and request.body is not None:
+            title = self._title(file, user)
+            if not title:
+                raise LookupError("This video is not here anymore")
+            private = self._shared(file, user)  # what is in someone's jellyfin stays between them
+            self.log(f"{user} started a watch party", "watch", "" if private else title, simple=False)
+            return self._told(rooms.start(user, viewer, file, at, playing), request)
+        if do == "leave":
+            rooms.leave(wanted, viewer)
+            return {}
+        if not self._title(rooms.file(wanted), user):
+            raise LookupError("This video is not shared with you")
+        if do == "join":
+            state = rooms.join(wanted, user, viewer)
+        elif do == "ready":
+            state = rooms.ready(wanted, viewer, data.get("mark"))
+        elif do == "settle":
+            state = rooms.settle(wanted, viewer, at)
+        elif do == "set":
+            state = rooms.update(wanted, viewer, at, playing, file)
+        else:
+            have = str(data.get("have", ""))
+            state = rooms.wait(wanted, viewer, int(have) if have.isdigit() else 0)
+        return self._told(state, request)
