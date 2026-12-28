@@ -11,7 +11,6 @@ API = "core.plugin_api"
 # the ones that are not part of the stable version yet, the app gets them from this branch
 EARLY = SRC.parent / "pre-release-plugins"
 EARLY_LINK = "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins"
-PLACES = (SRC / "plugins", EARLY)
 # what plugin_api.py has to keep, add new things here as well
 PROMISED = """
 DATA Offline Pass Plugin Redirect Reply Request SITE account_names app_key app_key_fits app_setting
@@ -33,6 +32,26 @@ addPage addPanel api askPlugin away el onAccounts onBadge pluginIcon say shareUr
 """
 STRINGS = re.compile(r"//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"", re.S)
 TOP = re.compile(r"^(?:async )?(?:function|const|let|class) (\w+)", re.M)
+
+
+def early_names():
+    # the folders that have to be right. Someone's own plugin can be next to them while they work on it.
+    if not EARLY.is_dir():
+        return set(), set()
+    listed = set(json.loads((EARLY / "plugins.json").read_text("utf-8")))
+    ours = set()
+    for file in EARLY.glob("*/plugin.json"):
+        try:
+            link = str(json.loads(file.read_text("utf-8-sig")).get("github", ""))
+        except (AttributeError, ValueError):
+            continue
+        if "github.com/maybejari/awoovie/" in link.lower() + "/":
+            ours.add(file.parent.name)
+    return listed, ours | {n for n in listed if (EARLY / n).is_dir()}
+
+
+def plugin_folders():
+    return [*(f for f in (SRC / "plugins").iterdir() if f.is_dir()), *(EARLY / n for n in early_names()[1])]
 
 
 def names_in(folder):
@@ -72,7 +91,7 @@ def check_python(problems):
     problems += [f"plugin_api.py lost {n}, plugins need it" for n in sorted(promised - (listed & made))]
     problems += [f"{n} is new in plugin_api.py, add it to plugin_check.py" for n in sorted(listed - promised)]
     inside = {p.stem for p in SRC.glob("*.py")} | {p.name for p in SRC.iterdir() if p.is_dir()}
-    for file in sorted(f for place in PLACES for f in place.rglob("*.py")):
+    for file in sorted(f for place in plugin_folders() for f in place.rglob("*.py")):
         name = file.relative_to(SRC.parent).as_posix()
         for node in ast.walk(ast.parse(file.read_text("utf-8"))):
             if isinstance(node, ast.Import):
@@ -90,7 +109,7 @@ def check_pages(problems):
     for folder, script, promised in (("website", "page.js", WEBSITE), ("app", "app.js", APP)):
         known, promised = names_in(folder), set(promised.split())
         problems += [f"pages/{folder} lost {n}, plugins need it" for n in sorted(promised - known)]
-        for file in sorted(f for place in PLACES for f in place.glob("*/" + script)):
+        for file in sorted(f for place in plugin_folders() for f in place.glob(script)):
             name = file.relative_to(SRC.parent).as_posix()
             extra = sorted(used_by(file, known) - promised)
             problems += [f"{name} uses {n}, add it to plugin_check.py so it stays" for n in extra]
@@ -107,12 +126,9 @@ def check_early(problems):
         version = json.loads(file.read_text("utf-8-sig")).get("version", "")
         if "-" in version and "-" not in app:
             problems.append(f"{file.parent.name} is {version}, a stable Awoovie needs a stable version of it")
-    if not EARLY.is_dir():
-        return
-    listed = json.loads((EARLY / "plugins.json").read_text("utf-8"))
-    folders = {f.name for f in EARLY.iterdir() if f.is_dir()}
-    problems += [f"{n} is in plugins.json but has no folder" for n in sorted(set(listed) - folders)]
-    problems += [f"{n} is not in pre-release-plugins/plugins.json" for n in sorted(folders - set(listed))]
+    listed, folders = early_names()
+    problems += [f"{n} is in plugins.json but has no folder" for n in sorted(listed - folders)]
+    problems += [f"{n} is not in pre-release-plugins/plugins.json" for n in sorted(folders - listed)]
     for name in sorted(folders):
         try:
             about = json.loads((EARLY / name / "plugin.json").read_text("utf-8-sig"))

@@ -19,6 +19,11 @@ optional.
 After each change press **Load Plugins Again**, then reload the website. Problems are shown on the
 Plugins tab and in Logs. Errors in your JavaScript are in the console of the browser (F12).
 
+You can also keep it in a folder named `pre-release-plugins` next to `Awoovie.exe`, a copy of the repository has
+one already. Turn on **Development Mode** in Settings under Advanced, which is there when that folder is. Your
+plugin is then used from that folder instead of the one you installed from GitHub, with the same settings. Turn
+Development Mode off to go back to the installed one.
+
 ## Files
 
 | File | What it is |

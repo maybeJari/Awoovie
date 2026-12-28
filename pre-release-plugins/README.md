@@ -23,6 +23,12 @@ When this folder is next to `Awoovie.exe`, Settings has "Development Mode" under
 app uses the plugins in this folder instead of the ones on GitHub. After a change, press "Load Plugins Again" on
 the Plugins tab and reload the website. It needs no new version and no push.
 
+Your own plugin can be here too while you work on it. It is in the list on the Plugins tab right away, marked
+Community and turned off, and needs no line in `plugins.json`. When you also have it installed from GitHub, the
+one in this folder is used, with the same settings. Awoovie knows its own plugins by the `github` in their
+`plugin.json`, so yours needs your own link there, or none and an `author`. To take it out of the list, move its folder
+somewhere else. Don't add it when you commit.
+
 ## Adding one
 
 1. Put the plugin in a folder here with the same name as its `id`, for example `guestbook`.
@@ -31,7 +37,7 @@ the Plugins tab and reload the website. It needs no new version and no push.
    `https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins/guestbook`,
    and `app` to the oldest version of Awoovie it works with.
 3. Set `version` to `1.0.0-pre_release`. The next ones are `1.0.0-pre_release.2`, `1.0.0-pre_release.3` and so on.
-4. Add the name of the folder to [plugins.json](plugins.json): `["guestbook"]`
+4. Add the name of the folder to [plugins.json](plugins.json): `["vrchat", "guestbook"]`
 5. Run `python src/plugin_check.py`. It says what is not right.
 6. Push it to the `pre-release` branch. It needs no build and no release.
 

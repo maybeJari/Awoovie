@@ -23,6 +23,7 @@ from core.pluginhost import (
     github,
     host,
     is_link,
+    is_ours,
     move,
     numbers,
     read_manifest,
@@ -208,8 +209,9 @@ class Store:
     def has_early(self, name):
         # whether someone can choose a pre-release version of it, or go back from one
         entry = host.entry(name)
-        here = LOCAL / entry.own_id in host.local_folders()
-        return entry.bundled and (entry.wants_early or here or entry.own_id in self.names)
+        if not entry.bundled:
+            return False
+        return entry.wants_early or entry.own_id in self.names or bool(host.early_folder(entry.own_id))
 
     def waiting(self):
         return [host.entries[i].about["name"] for i in list(self.new) if self.newer(i)]
@@ -284,7 +286,7 @@ class Store:
     def early(self):
         # the pre-release plugins that can be added now. One that comes with this app is not early anymore
         ours = {full_id(e.about) for e in list(host.entries.values()) if e.bundled}
-        found = self._early_here() if host.local_folders() else self._early_there()
+        found = self._early_here() or self._early_there()
         return [p for p in found if p["id"] not in ours]
 
     @staticmethod
@@ -292,7 +294,9 @@ class Store:
         found = []
         for folder in host.local_folders():
             try:
-                found.append(offer(read_manifest(folder), ""))
+                about = read_manifest(folder)
+                if is_ours(about):
+                    found.append(offer(about, ""))
             except ValueError as error:
                 log(f"Could not look at the pre-release plugin {folder.name}", "warning", error)
         return found
@@ -377,8 +381,8 @@ class Store:
             entry = host.entry(name)
             if not entry.bundled:
                 raise ValueError("Only plugins that come with Awoovie have both versions")
-            here = LOCAL / entry.own_id
-            if early and here in host.local_folders():
+            here = host.early_folder(entry.own_id)
+            if early and here:
                 host.use(name, here)
             elif early:
                 # when this fails it stays as it was
@@ -455,6 +459,8 @@ class Store:
             entry = host.entry(name)
             if entry.bundled:
                 raise ValueError("This plugin comes with Awoovie, turn it off instead")
+            if entry.local and not entry.early:
+                raise ValueError(f"This plugin is in {LOCAL.name}. Take its folder out of there yourself.")
             if not entry.local and (entry.folder.parent != ADDED or is_link(entry.folder)):
                 raise ValueError("The folder of this plugin is a link. Remove it yourself.")
             host.forget(name)

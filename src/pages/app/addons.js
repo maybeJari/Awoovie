@@ -93,7 +93,8 @@ function pluginCard(p) {
     await pluginsChanged(p.on && p.script);
   });
   remove.classList.add('danger');
-  remove.hidden = remote || p.bundled;
+  // someone's own plugin in the folder for development would be back with the next load
+  remove.hidden = remote || p.bundled || (p.local && !p.early);
   return el(
     'div',
     { className: 'group plugin' + (p.on ? '' : ' off') },

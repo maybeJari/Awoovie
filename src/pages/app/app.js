@@ -950,7 +950,7 @@ async function loadSettings() {
       el('p', {
         className: 'dim',
         textContent:
-          'Uses the plugins in the folder pre-release-plugins on this PC instead of the ones on GitHub. Press Load Plugins Again on the Plugins tab after you change one.',
+          'Uses the plugins in the folder pre-release-plugins on this PC instead of the ones on GitHub. Your own plugins in it are in the list as Community. Press Load Plugins Again on the Plugins tab after you change one.',
       }),
     );
   developing = !!s.development_mode;

@@ -17,7 +17,7 @@ from core.settings import APP_DIR, DATA, SRC, VERSION, config, log, save_config
 
 # the ones that come with the app, and where added and updated ones go. See docs/plugins.md
 BUNDLED, ADDED = SRC / "plugins", APP_DIR / "plugins"
-# the pre-release plugins as they are in the repository, for who works on them
+# the pre-release plugins as they are in the repository, for who works on them or on a plugin of their own
 LOCAL = APP_DIR / "pre-release-plugins"
 MANIFEST = "plugin.json"
 EARLY_BRANCH = "pre-release"  # where versions that are not stable yet come from
@@ -223,6 +223,12 @@ def github(link):
     return m[1], m[2], m[3] or "HEAD", (m[4] or "").strip("/")
 
 
+def is_ours(about):
+    # whether it says it is from Awoovie, in the folder for development there can be plugins from anyone
+    place = github(about["github"])
+    return bool(place) and (place[0].lower(), place[1].lower()) == ("maybejari", "awoovie")
+
+
 def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
@@ -355,7 +361,7 @@ class Entry:
     def early(self):
         # whether this is a pre-release from Awoovie. Someone else's manifest could make that up.
         if self.local:
-            return True
+            return is_ours(self.about)
         if self.bundled:
             return "-" in self.about["version"] or github(self.about["github"])[2] == EARLY_BRANCH
         return config["plugins"].get(self.id, {}).get("early", False)
@@ -424,17 +430,30 @@ class Host:
     def local_folders(self):
         return self._folders(LOCAL) if config["development_mode"] else []
 
+    def early_folder(self, name):
+        # where the pre-release version of a plugin is on this pc, None when it is not
+        folder = LOCAL / name
+        try:
+            return folder if folder in self.local_folders() and is_ours(read_manifest(folder)) else None
+        except ValueError:
+            return None
+
     def _add_local(self, found):
-        # they run from that folder, so a change only needs Load Plugins Again
+        # they run from that folder, so a change only needs Load Plugins Again. The ones from Awoovie wait until
+        # they are chosen, any other is there right away and replaces the same one from somewhere else.
         for folder in self.local_folders():
             try:
                 about = read_manifest(folder)
+                ours = is_ours(about)
+                bundled = ours and about["id"] in found
+                name = about["id"] if bundled else full_id(about)
+                if name in found and found[name].local:
+                    raise ValueError(f"The same plugin is in the folder {found[name].folder.name} already")
             except ValueError as error:
                 self.strange.append({"folder": f"{LOCAL.name}/{folder.name}", "error": str(error)})
+                log(f"The plugin in {LOCAL.name}/{folder.name} can't be used", "warning", error)
                 continue
-            bundled = about["id"] in found
-            name = about["id"] if bundled else full_id(about)
-            if config["plugins"].get(name, {}).get("pre_release" if bundled else "early"):
+            if not ours or config["plugins"].get(name, {}).get("pre_release" if bundled else "early"):
                 found[name] = Entry(about, folder, bundled)
 
     @staticmethod
