@@ -19,6 +19,8 @@ Closing the window with the X quits the app, and with it the website and any con
 keep them running without the window, press "Hide to Tray". Open it again with `Awoovie.exe`, or
 with the icon next to the clock. Right-click that icon to open the website, start or stop the
 server, or quit. Windows may put new icons behind the small arrow there, drag it out to always see it.
+There is only one window. When Awoovie is running already, opening it again brings that one to the front.
+
 To start with Windows and stay hidden there, turn on "Start with Windows" in Settings or in
 that menu. "Quit App" does the same as the X, but asks first. Without Microsoft Edge the app opens
 in a normal browser tab, and closing that tab does not quit it.

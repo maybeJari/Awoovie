@@ -8,6 +8,7 @@ import threading
 import time
 import urllib.request
 import webbrowser
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -242,16 +243,59 @@ def tray_menu():
     ]
 
 
-def open_window():
-    if bring_to_front():
+@contextmanager
+def one_at_a_time():
+    # also counts for an Awoovie.exe that was started again, it only opens the window of this one
+    if os.name != "nt":
+        yield
         return
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.ReleaseMutex.argtypes = kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    mutex = kernel32.CreateMutexW(None, False, f"Local\\AwoovieWindow{CONTROL_PORT}")
+    kernel32.WaitForSingleObject(mutex, 15000)
+    try:
+        yield
+    finally:
+        kernel32.ReleaseMutex(mutex)
+        kernel32.CloseHandle(mutex)
+
+
+def open_window():
+    with one_at_a_time():
+        if bring_to_front() or not _new_window():
+            return
+        # it has no title at first, someone who clicks again would get a second one
+        for _ in range(100):
+            if find_window(OPEN):
+                return
+            time.sleep(0.1)
+
+
+def _new_window():
+    # false when it is a tab in a browser, those can't be found again
     url = f"http://127.0.0.1:{CONTROL_PORT}/"
     for root in ("PROGRAMFILES(X86)", "PROGRAMFILES"):
         edge = Path(os.environ.get(root, "")) / r"Microsoft\Edge\Application\msedge.exe"
         if os.name == "nt" and edge.is_file():
             subprocess.Popen([str(edge), f"--app={url}", "--window-size=1100,800"])
-            return
+            return True
     webbrowser.open(url)
+    return False
+
+
+def still_closing():
+    # whether the Awoovie that has the port is on its way out
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{CONTROL_PORT}/progress", timeout=5) as response:
+            return json.loads(response.read())["phase"] in ("closing", "closed")
+    except (OSError, ValueError, KeyError):
+        return False
 
 
 def quit_running():
@@ -290,6 +334,8 @@ if __name__ == "__main__":
         sys.exit(not quit_running())
     show, updated = "--no-window" not in sys.argv, "--updated" in sys.argv
     server = make_server(120 if updated else 1)
+    if not server and show and still_closing():
+        server = make_server(120)
     if not server:  # already running
         if show:
             open_window()
@@ -298,7 +344,7 @@ if __name__ == "__main__":
     serving = threading.Thread(target=server.serve_forever, daemon=True)
     serving.start()
     if show:
-        open_window()
+        threading.Thread(target=open_window, daemon=True).start()
     if os.name == "nt":
         threading.Thread(target=watch_window, daemon=True).start()
     progress.starting("Loading Plugins", 10)
