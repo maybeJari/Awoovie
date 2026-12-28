@@ -895,9 +895,13 @@ const FIELDS = [
   ['ffmpeg', 'FFmpeg Program', 'program'],
   ['ffprobe', 'FFprobe Program', 'program'],
 ];
+// only for who has the folder with pre-release plugins next to the app
+const ADVANCED = ['Advanced', ['development_mode', 'Development Mode', 'check']];
+let developing = false;
 async function loadSettings() {
   const s = await api('settings');
-  const fields = remote ? FIELDS.filter((f) => typeof f !== 'string' && f[0] in s) : FIELDS;
+  const fields = remote ? FIELDS.filter((f) => typeof f !== 'string' && f[0] in s) : [...FIELDS];
+  if (!remote && s.can_develop) fields.push(...ADVANCED);
   const groups = [];
   for (const f of fields) {
     if (typeof f === 'string') {
@@ -940,6 +944,16 @@ async function loadSettings() {
     $('set-local_network')
       .closest('.group')
       .append(el('p', { className: 'dim', textContent: `Address at home: ${s.local_address}` }));
+  $('set-development_mode')
+    ?.closest('.group')
+    .append(
+      el('p', {
+        className: 'dim',
+        textContent:
+          'Uses the plugins in the folder pre-release-plugins on this PC instead of the ones on GitHub. Press Load Plugins Again on the Plugins tab after you change one.',
+      }),
+    );
+  developing = !!s.development_mode;
   if (!remote) {
     showHosting();
     loadUpdates({ opened: true });
@@ -1106,6 +1120,11 @@ $('form').onsubmit = async (e) => {
   for (const i of $('form').querySelectorAll('input, select'))
     data[i.name] = i.type === 'checkbox' ? i.checked : i.value;
   await api('save', data);
+  if ('development_mode' in data && data.development_mode !== developing) {
+    // other plugins can have something else in this window
+    sessionStorage.setItem('open-tab', 'settings');
+    return location.reload();
+  }
   say('Saved');
   loadSettings();
   loadFiles();

@@ -17,6 +17,8 @@ from core.settings import APP_DIR, DATA, SRC, VERSION, config, log, save_config
 
 # the ones that come with the app, and where added and updated ones go. See docs/plugins.md
 BUNDLED, ADDED = SRC / "plugins", APP_DIR / "plugins"
+# the pre-release plugins as they are in the repository, for who works on them
+LOCAL = APP_DIR / "pre-release-plugins"
 MANIFEST = "plugin.json"
 EARLY_BRANCH = "pre-release"  # where versions that are not stable yet come from
 ICONS = {"icon.svg": "image/svg+xml", "icon.png": "image/png", "icon.webp": "image/webp"}
@@ -320,7 +322,7 @@ def move(folder, target):
 
 def discard(folder):
     # moved away first, what is left when a file is in use would look like someone's own plugin
-    if folder.parent != ADDED or is_link(folder):
+    if folder.parent != ADDED or not folder.exists() or is_link(folder):
         return
     gone = ADDED / ".old"
     shutil.rmtree(gone, ignore_errors=True)
@@ -352,9 +354,15 @@ class Entry:
     @property
     def early(self):
         # whether this is a pre-release from Awoovie. Someone else's manifest could make that up.
+        if self.local:
+            return True
         if self.bundled:
             return "-" in self.about["version"] or github(self.about["github"])[2] == EARLY_BRANCH
         return config["plugins"].get(self.id, {}).get("early", False)
+
+    @property
+    def local(self):
+        return self.folder.parent == LOCAL
 
     @property
     def wants_early(self):
@@ -403,6 +411,7 @@ class Host:
                 if not old or version_order(about["version"]) > version_order(old.about["version"]):
                     entry = Entry(about, folder, bool(old))
                     found[entry.id] = entry
+            self._add_local(found)
             for entry in [e for e in found.values() if e.early and not e.bundled]:
                 if entry.own_id in found:
                     self._now_bundled(entry, found)
@@ -411,6 +420,22 @@ class Host:
             for entry in list(self.entries.values()):
                 if entry.bundled or entry.on:
                     self.open(entry)
+
+    def local_folders(self):
+        return self._folders(LOCAL) if config["development_mode"] else []
+
+    def _add_local(self, found):
+        # they run from that folder, so a change only needs Load Plugins Again
+        for folder in self.local_folders():
+            try:
+                about = read_manifest(folder)
+            except ValueError as error:
+                self.strange.append({"folder": f"{LOCAL.name}/{folder.name}", "error": str(error)})
+                continue
+            bundled = about["id"] in found
+            name = about["id"] if bundled else full_id(about)
+            if config["plugins"].get(name, {}).get("pre_release" if bundled else "early"):
+                found[name] = Entry(about, folder, bundled)
 
     @staticmethod
     def _now_bundled(entry, found):
@@ -715,17 +740,24 @@ class Host:
     def drop_update(self, name):
         # back to the version that came with the app
         with self.lock:
-            old = self.entry(name)
-            folder = BUNDLED / old.own_id
-            entry = Entry(read_manifest(folder), folder, True)
-            self.stop_one(old)
+            entry = self.entry(name)
+            updated = config["plugins"].get(name, {}).get("updated", False)
             self.mark(name, "updated", False)
+            self.use(name, BUNDLED / entry.own_id)
+        if updated:
+            discard(ADDED / full_id(entry.about))
+
+    def use(self, name, folder):
+        # the same plugin from another folder
+        with self.lock:
+            old = self.entry(name)
+            entry = Entry(read_manifest(folder), folder, old.bundled)
+            self.stop_one(old)
             self.open(entry)
             if entry.on:
                 self.start_one(entry)
             self.entries[name] = entry
             self._sort()
-        discard(old.folder)
 
     def put_back(self, old):
         # its folder has to be there again before this
@@ -772,6 +804,7 @@ class Host:
                     "bundled": entry.bundled,
                     "early": entry.early,
                     "wants_early": entry.wants_early,
+                    "local": entry.local,
                     "error": entry.error,
                     "icon": icon_data(entry),
                     "settings": fields,

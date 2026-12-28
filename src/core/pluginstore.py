@@ -15,8 +15,10 @@ from core.firstrun import LimitReached, open_url
 from core.pluginhost import (
     ADDED,
     EARLY_BRANCH,
+    LOCAL,
     MANIFEST,
     check_manifest,
+    discard,
     full_id,
     github,
     host,
@@ -123,6 +125,12 @@ def newest(entry, early):
     return max(found, key=order)
 
 
+def offer(about, link):
+    # how a pre-release plugin is shown before someone adds it
+    shown = {k: about[k] for k in ("name", "version", "description", "app")}
+    return {**shown, "id": full_id(about), "link": link, "fits": numbers(about["app"]) <= numbers(VERSION)}
+
+
 def fetch(link, target):
     # unpacks only the folder of the plugin, returns its manifest
     owner, repo, branch, folder = github(link)
@@ -192,7 +200,9 @@ class Store:
     def newer(self, name):
         # the version it can be updated to
         entry, found = host.entries.get(name), self.new.get(name)
-        return found if entry and found and is_newer({"version": found}, entry, entry.wants_early) else ""
+        if not entry or not found or entry.local:
+            return ""
+        return found if is_newer({"version": found}, entry, entry.wants_early) else ""
 
     def waiting(self):
         return [host.entries[i].about["name"] for i in list(self.new) if self.newer(i)]
@@ -209,7 +219,7 @@ class Store:
                 raise LimitReached(self.limited)
 
     def _check(self):
-        asked = [e for e in list(host.entries.values()) if e.about["github"]]
+        asked = [e for e in list(host.entries.values()) if e.about["github"] and not e.local]
         done = True
 
         def look(entry):
@@ -247,20 +257,32 @@ class Store:
         media.write_json(self.file, {"app": VERSION, **about})
 
     def early(self):
-        # the pre-release plugins that can be added now
+        # the pre-release plugins that can be added now. One that comes with this app is not early anymore
+        ours = {full_id(e.about) for e in list(host.entries.values()) if e.bundled}
+        found = self._early_here() if host.local_folders() else self._early_there()
+        return [p for p in found if p["id"] not in ours]
+
+    @staticmethod
+    def _early_here():
+        found = []
+        for folder in host.local_folders():
+            try:
+                found.append(offer(read_manifest(folder), ""))
+            except ValueError as error:
+                log(f"Could not look at the pre-release plugin {folder.name}", "warning", error)
+        return found
+
+    def _early_there(self):
         if time.time() < self.limited:
             raise LimitReached(self.limited)
 
         def look(name):
             link = f"{EARLY}/{name}"
             try:
-                about = published(link)
+                return offer({**published(link), "github": link}, link)
             except (LookupError, ValueError) as error:
                 log(f"Could not look at the pre-release plugin {name}", "warning", error, simple=False)
                 return None
-            shown = {k: about[k] for k in ("name", "version", "description", "app")}
-            fits = numbers(about["app"]) <= numbers(VERSION)
-            return {**shown, "id": full_id({**about, "github": link}), "link": link, "fits": fits}
 
         try:
             try:
@@ -270,14 +292,21 @@ class Store:
             if not isinstance(names, list):
                 raise ValueError(f"{EARLY_LIST} on GitHub could not be read")
             with ThreadPoolExecutor(4) as pool:
-                found = [p for p in pool.map(look, map(str, names)) if p]
+                return [p for p in pool.map(look, map(str, names)) if p]
         except LimitReached as error:
             self.limited = error.until
             self._keep()
             raise
-        # one that comes with this version of the app is not early anymore
-        ours = {full_id(e.about) for e in list(host.entries.values()) if e.bundled}
-        return [p for p in found if p["id"] not in ours]
+
+    def add_local(self, name):
+        with self.lock:
+            for folder in host.local_folders():
+                about = read_manifest(folder)
+                if full_id(about) == name and name not in host.entries:
+                    host.replace(about, folder, False)
+                    host.mark(name, "early", True)
+                    return log(f"Added the plugin {about['name']}", "done", folder)
+        raise LookupError(f"This plugin is not in {LOCAL.name}, or was added already")
 
     def add(self, link):
         # from a repository, or from a link to a zip
@@ -326,7 +355,10 @@ class Store:
             entry = host.entry(name)
             if not entry.bundled:
                 raise ValueError("Only plugins that come with Awoovie have both versions")
-            if early:
+            here = LOCAL / entry.own_id
+            if early and here in host.local_folders():
+                host.use(name, here)
+            elif early:
                 # when this fails it stays as it was
                 self._newest(entry, True)
             host.mark(name, "pre_release", early)
@@ -401,11 +433,14 @@ class Store:
             entry = host.entry(name)
             if entry.bundled:
                 raise ValueError("This plugin comes with Awoovie, turn it off instead")
-            if entry.folder.parent != ADDED or is_link(entry.folder):
+            if not entry.local and (entry.folder.parent != ADDED or is_link(entry.folder)):
                 raise ValueError("The folder of this plugin is a link. Remove it yourself.")
             host.forget(name)
             self.new.pop(name, None)
-            shutil.rmtree(entry.folder)
+            if entry.local:
+                discard(ADDED / name)  # one from GitHub can be there too
+            else:
+                shutil.rmtree(entry.folder)
         log(f"Removed the plugin {entry.about['name']}", "warning")
 
 

@@ -71,6 +71,7 @@ function pluginCard(p) {
       ' · ',
       el('a', { href: p.github, target: '_blank', rel: 'noopener', textContent: 'GitHub' }),
     );
+  if (p.local) line.append(' · From This PC');
   if (p.problem) line.append(` · ${p.problem}`);
   const kind = p.early ? 'Pre-Release' : p.bundled ? 'Stable' : 'Community';
   const update = working(
@@ -241,7 +242,7 @@ function earlyRow(p) {
     here ? 'Installed' : 'Install',
     'Installing…',
     async () => {
-      await api('plugin_add', { link: p.link });
+      await (p.link ? api('plugin_add', { link: p.link }) : api('plugin_add_local', { id: p.id }));
       say(`${p.name} was installed. Turn it on in the list when you want to use it.`);
       await loadPlugins();
     },
@@ -334,7 +335,8 @@ $('preload').onclick = async () => {
   sessionStorage.setItem('open-tab', 'plugins');
   location.reload();
 };
-if (sessionStorage.getItem('open-tab') === 'plugins') {
+const openAgain = sessionStorage.getItem('open-tab');
+if (openAgain) {
   sessionStorage.removeItem('open-tab');
-  $('tabs').querySelector('[data-tab=plugins]').click();
+  $('tabs').querySelector(`[data-tab=${openAgain}]`).click();
 }

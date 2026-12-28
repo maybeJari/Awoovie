@@ -16,6 +16,12 @@ someone pauses, skips or picks another video.
 - The link works as long as someone is in the party on the website. For the next party, copy a new one.
 - Videos from a Jellyfin and External are not shown.
 
+## Trying your own changes
+
+When this folder is next to `Awoovie.exe`, Settings has "Development Mode" under Advanced. While it is on, the
+app uses the plugins in this folder instead of the ones on GitHub. After a change, press "Load Plugins Again" on
+the Plugins tab and reload the website. It needs no new version and no push.
+
 ## Adding one
 
 1. Put the plugin in a folder here with the same name as its `id`, for example `guestbook`.

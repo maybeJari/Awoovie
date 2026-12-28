@@ -24,7 +24,7 @@ from video.library import (
     start_converting,
     title_info,
 )
-from core.pluginhost import ADDED, host
+from core.pluginhost import ADDED, LOCAL, host
 from core.pluginstore import store
 from website.services import front, local_address, services, share_address, website
 from core.settings import (
@@ -547,6 +547,11 @@ def plugin_add(data):
 
 
 @action
+def plugin_add_local(data):
+    store.add_local(str(data["id"]))
+
+
+@action
 def plugin_early(data):
     return {"plugins": store.early()}
 
@@ -607,13 +612,17 @@ def settings(data):
         "has_password": bool(config["password_hash"]),
         "autostart": autostart(),
         "local_address": local_address(),
+        "can_develop": LOCAL.is_dir(),
     }
 
 
 @action
 def save(data):
-    before = config["pre_releases"]
+    before, developing = config["pre_releases"], config["development_mode"]
     save_settings(data)
+    if config["development_mode"] != developing:
+        host.reload()  # the pre-release plugins come from somewhere else now
+        plugins_changed()
     if config["pre_releases"] != before and config["check_updates"]:
         updates.check()
 
