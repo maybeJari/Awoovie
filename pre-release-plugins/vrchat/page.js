@@ -47,23 +47,59 @@ function button(f) {
   };
   return b;
 }
-// one link that shows what the watch party is showing, also when someone pauses, skips or picks another video
-async function copyPartyLink() {
-  const r = await ask(`web/plugin/${pluginId}/party?` + new URLSearchParams({ id: party.room.id }));
+// a switch in the window of Watch Together. It sends the party to VRChat with one link, also when someone
+// pauses, skips or picks another video
+let shared = { parties: false, open: [] };
+const partyBox = el('div', { className: 'vrparty' });
+const partyOn = () => !!party.room && shared.open.includes(party.room.id);
+async function shareParty(on) {
+  const { id } = party.room;
+  const r = await ask(`web/plugin/${pluginId}/party`, {
+    method: 'POST',
+    headers: { 'X-Media': '1' },
+    body: JSON.stringify({ id, on }),
+  });
   const out = await r.json();
-  if (!r.ok) throw new Error(out.error || 'Could not copy the link');
+  if (!r.ok) throw new Error(out.error || 'That did not work. Try again.');
+  shared.open = shared.open.filter((other) => other !== id).concat(on ? [id] : []);
+  drawShare();
+  if (!on) return toast('The watch party is not shown in VRChat anymore');
   await copy(new URL(out.url, home).href);
   toast('Link copied. Paste it into an AVPro player in VRChat as a stream. It is up to 15 seconds behind.');
 }
-const PARTY_LINK = 'Copy VRChat Link for This Party';
-const partyLink = () => copyPartyLink().catch((e) => toast(e.message));
+const tryShare = (on) =>
+  shareParty(on).catch((e) => {
+    drawShare();
+    toast(e.message);
+  });
+function drawShare() {
+  if (!shared.parties || !party.room) return partyBox.replaceChildren();
+  const box = el('input', { type: 'checkbox', checked: partyOn() });
+  box.setAttribute('role', 'switch');
+  box.onchange = () => {
+    box.disabled = true;
+    tryShare(box.checked);
+  };
+  partyBox.replaceChildren(
+    el('label', { className: 'toggle' }, box, 'VRChat Watch Party'),
+    ...(partyOn() ? [el('button', { textContent: 'Copy VRChat Link', onclick: () => tryShare(true) })] : []),
+  );
+}
 // Watch Together draws its window again after every change
 const panel = $('party');
 if (panel)
   new MutationObserver(() => {
-    if (party.room && status.transcode && !panel.querySelector('.vrchat'))
-      panel.append(el('button', { className: 'vrchat', textContent: PARTY_LINK, onclick: partyLink }));
+    if (panel.contains(partyBox)) return;
+    drawShare();
+    panel.append(partyBox);
+    // someone else can have changed it, and the page does not ask by itself while a video is open
+    if (party.room) checkStatus().catch(() => {});
   }).observe(panel, { childList: true });
+function showShare(found) {
+  if (JSON.stringify(found) === JSON.stringify(shared)) return;
+  shared = found;
+  drawShare();
+}
 
 function autoplaySwitch(t) {
   const box = el('input', { type: 'checkbox', checked: autoplay.has(t.key) });
@@ -88,6 +124,7 @@ function playsLive(f) {
 }
 
 addPlugin(pluginId, {
+  status: showShare,
   live: playsLive,
   liveText: () => 'in VRChat Without Converting First',
   buttons: (f) => (works(f) ? [button(f)] : []),
@@ -98,6 +135,6 @@ addPlugin(pluginId, {
   ],
   playerMenu: () => [
     ['Copy VRChat Link', () => copyLink(now.file), !!now && !now.title.external],
-    [PARTY_LINK, partyLink, !!party.room && !!status.transcode],
+    ['Copy VRChat Link for This Party', () => tryShare(true), partyOn()],
   ],
 });

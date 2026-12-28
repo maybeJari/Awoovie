@@ -57,18 +57,18 @@ class VRChat(Plugin):
     opens_files = True
 
     def setup(self):
-        self.parties = {}
+        self.parties, self.open = {}, set()  # open has the rooms that are sent to VRChat
 
     def start(self):
-        self.parties = {}
+        self.parties, self.open = {}, set()
         shutil.rmtree(self.data / "stills", ignore_errors=True)
 
     def opens_old_files(self):
         return self.setting("open_links")
 
     def web(self, request):
-        if request.path == "party":
-            return {"url": self._party_link(request.query.get("id", ""), request.user)}
+        if request.path == "party" and request.body is not None:
+            return self._share_party(str(request.body.get("id", "")), request.body.get("on"), request.user)
         # one link that goes on with the next episodes
         if request.path != "episodes":
             raise LookupError("Not found")
@@ -78,30 +78,45 @@ class VRChat(Plugin):
             raise LookupError("This episode is not available")
         return {"url": own_link(play_id(item), request.user, self, "index.m3u8")}
 
+    def status(self, user):
+        on = self.setting("parties") and converts_live()
+        return {"parties": on, "open": list(self._shared()) if on and self.open else []}
+
     def _rooms(self):
         # Watch Together can be off, or another version of it
         rooms = getattr(self.host.on("together"), "rooms", None)
         return {r["id"]: r for r in rooms.open_rooms()} if rooms else {}
 
+    def _shared(self):
+        # the ones that someone turned on for VRChat
+        if not self.setting("parties"):
+            return {}
+        return {i: r for i, r in self._rooms().items() if i in self.open}
+
     def _party(self, wanted):
         if wanted not in self.parties:
-            rooms = self._rooms()
+            rooms = self._shared()
             self.parties = {c: p for c, p in self.parties.items() if p.room in rooms}
             room = next((r for r in rooms if party_id(r) == wanted), None)
             if room:
-                find = lambda: self._rooms().get(room)
+                find = lambda: self._shared().get(room)
                 self.parties.setdefault(wanted, Party(room, find, self.data / "stills"))
         return self.parties.get(wanted)
 
-    def _party_link(self, wanted, user):
-        room = self._rooms().get(wanted)
-        if not room:
-            raise LookupError("This watch party has ended")
-        if not converts_live():
-            raise LookupError("Convert Originals While They Play is turned off")
+    def _share_party(self, wanted, on, user):
+        rooms = self._rooms()
+        room = rooms.get(wanted)
+        if not room or user not in room["people"]:
+            raise LookupError("You are not in this watch party anymore")
+        if on is not True:
+            self.open.discard(wanted)
+            return {"url": ""}
+        if not self.setting("parties") or not converts_live():
+            raise LookupError("Watch parties in VRChat are turned off")
         if not file_of(room["file"]):
             raise LookupError("This video can't be sent to VRChat")
-        return own_link(party_id(wanted), user, self, "index.m3u8")
+        self.open = {i for i in self.open if i in rooms} | {wanted}
+        return {"url": own_link(party_id(wanted), user, self, "index.m3u8")}
 
     def stream(self, wanted, name, viewer, user):
         party = self._party(wanted) if converts_live() else None

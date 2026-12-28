@@ -1,0 +1,6 @@
+.vrparty > * {
+  width: fit-content;
+}
+#party .vrparty button {
+  margin-top: 8px;
+}
