@@ -367,7 +367,8 @@ The Logs tab has a Simple and a Detailed view. Watching, listening and reading h
 their own types. Routine website uploads are only in the Detailed view. Click a colored
 event type to hide or show it. The app and the Admin page each remember what you picked. On the web page
 a pause is not a stop. VRChat and TV apps do not tell, so there a minute without
-any request counts as stopped and ends the conversion.
+any request ends the conversion. A stop shows up in Logs a little later, up to two
+and a half minutes, so someone who comes right back is not listed again.
 
 ## Web page sign-in
 

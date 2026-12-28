@@ -208,6 +208,9 @@ LOG_KINDS = {"listening to": "listen", "reading": "read"}  # the rest is "watch"
 
 class Viewers:
     # who is watching, listening to or reading what on the website, for the log
+    BACK = 30  # a stop only counts after this, the page may load again or its messages come in another order
+    SILENT = 150  # browsers let a page in the background report only once a minute
+
     def __init__(self):
         self.items, self.lock = {}, threading.Lock()
         threading.Thread(target=self._clean, daemon=True).start()
@@ -216,14 +219,20 @@ class Viewers:
         key = (user, viewer)
         with self.lock:
             old = self.items.get(key)
-            if old and (stopped or old["name"] != name):
-                self._gone(key, quiet=doing != "watching" and not stopped)  # the next song says enough
             if stopped:
+                if old and old["name"] == name:
+                    old["last"], old["left"] = time.time(), True
                 return
+            if old and old["name"] != name:
+                self._gone(key, quiet=doing != "watching" and not old["left"])  # the next song says enough
             if key not in self.items:
-                self.items[key] = {"name": name, "since": time.time(), "doing": doing}
-                log(f"{user} is {doing} {name}", LOG_KINDS.get(doing, "watch"))
-            self.items[key]["last"] = time.time()
+                back = [k for k, i in self.items.items() if k[0] == user and i["left"] and i["name"] == name]
+                if back:
+                    self.items[key] = self.items.pop(back[0])
+                else:
+                    self.items[key] = {"name": name, "since": time.time(), "doing": doing}
+                    log(f"{user} is {doing} {name}", LOG_KINDS.get(doing, "watch"))
+            self.items[key].update(last=time.time(), left=False)
 
     def has(self, name):
         return any(i["name"] == name for i in list(self.items.values()))
@@ -235,15 +244,16 @@ class Viewers:
         log(
             f"{key[0]} stopped {item['doing']} {item['name']}",
             LOG_KINDS.get(item["doing"], "watch"),
-            f"Was open for {spent(item['since'])}",
+            f"Was open for {spent(item['since'], item['last'])}",
         )
 
     def _clean(self):
         while True:
             time.sleep(5)
             with self.lock:
-                for key in [k for k, i in self.items.items() if time.time() - i["last"] > 60]:
-                    self._gone(key)
+                for key, item in list(self.items.items()):
+                    if time.time() - item["last"] > (self.BACK if item["left"] else self.SILENT):
+                        self._gone(key)
 
 
 viewers = Viewers()

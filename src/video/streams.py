@@ -13,6 +13,7 @@ from video.drawn import language
 SECONDS = 4  # length of one piece
 AHEAD, KEEP = 8, 20  # pieces to make in advance, and to keep in memory
 IDLE = 60  # a stream nobody asks anything from ends after this
+QUIET = 120  # the log says a video stopped after this, a player often comes back for more
 MAX_MBPS = 8
 TS_VIDEO, TS_TABLES = 0x100, (0, 0x1000)
 NOTHING = b"\x47\x1f\xff\x10" + b"\xff" * 184  # a ts packet that players ignore
@@ -95,8 +96,8 @@ def length(info):
         return float(info.get("format", {}).get("duration") or 0)
 
 
-def spent(since):
-    minutes = round((time.time() - since) / 60)
+def spent(since, until):
+    minutes = round((until - since) / 60)
     return "less than a minute" if minutes < 1 else f"{minutes} minute{'' if minutes == 1 else 's'}"
 
 
@@ -304,6 +305,7 @@ class Streams:
         self.look_of, self.drawn = look_of, drawn
         self.following = {}  # which video comes after this one
         self.items, self.lock = [], threading.Lock()
+        self.logged = {}  # what the log says is playing, one video can have several streams after each other
         self.probes = {}
         self.gpu = {}
         threading.Thread(target=self._clean, daemon=True).start()
@@ -314,6 +316,7 @@ class Streams:
             with self.lock:
                 for stream in [s for s in self.items if time.time() - s.used > IDLE]:
                     self._end(stream)
+                self._log_stopped()
 
     def info(self, path):
         stamp = 0 if path.startswith("http://") else os.path.getmtime(path)
@@ -420,23 +423,33 @@ class Streams:
                     threading.Thread(
                         target=self.prepare, args=(self.following[path], kind, choice), daemon=True
                     ).start()
-                using = {"": "the processor"}.get(gpu, gpu)
-                self.log(
-                    f"Playing {title(path)}", "watch", f"Converting it live with {using}", simple=kind == "ts"
-                )
+                self._log_playing(path, kind, gpu)
             stream.viewers[viewer] = time.time()
             return stream
 
     def _end(self, stream):
         stream.close()
         self.items.remove(stream)
-        # the website reports its own viewers, so theirs only show in the detailed log
-        self.log(
-            f"Stopped playing {title(stream.path)}",
-            "watch",
-            f"Was open for {spent(stream.started)}",
-            simple=stream.kind == "ts",
-        )
+        said = self.logged[stream.path, stream.kind]
+        said["until"] = max(said["until"], stream.used)
+
+    # the website reports its own viewers, so theirs only show in the detailed log
+    def _log_playing(self, path, kind, gpu):
+        if (path, kind) in self.logged:
+            return
+        self.logged[path, kind] = {"since": time.time(), "until": 0}
+        using = gpu or "the processor"
+        self.log(f"Playing {title(path)}", "watch", f"Converting it live with {using}", simple=kind == "ts")
+
+    def _log_stopped(self):
+        still = {(s.path, s.kind) for s in self.items}
+        for path, kind in self.logged.keys() - still:
+            said = self.logged[path, kind]
+            if time.time() - said["until"] < QUIET:
+                continue
+            del self.logged[path, kind]
+            time_open = f"Was open for {spent(said['since'], said['until'])}"
+            self.log(f"Stopped playing {title(path)}", "watch", time_open, simple=kind == "ts")
 
     def stay(self, viewer):
         # someone paused, keep their stream
@@ -478,4 +491,4 @@ class Streams:
         with self.lock:
             for stream in self.items:
                 stream.close()
-            self.items = []
+            self.items, self.logged = [], {}
