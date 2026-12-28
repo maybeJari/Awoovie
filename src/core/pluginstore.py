@@ -5,13 +5,14 @@ import json
 import os
 import shutil
 import threading
+import time
 import urllib.error
 import urllib.parse
 import zipfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 
-from core.firstrun import open_url
+from core.firstrun import LimitReached, open_url
 from core.pluginhost import (
     ADDED,
     MANIFEST,
@@ -22,10 +23,18 @@ from core.pluginhost import (
     numbers,
     read_manifest,
 )
-from core.settings import VERSION, log
+from core.settings import DATA, VERSION, log
+from video import media
 
 # far more than a plugin needs, but the zip of its repository can have other things in it
 MOST_BYTES, MOST_FILES = 200_000_000, 3000
+CHECK_AGE = 3600  # restarting the app is no reason to ask for every plugin again
+
+
+def too_many(error):
+    # GitHub says how long to wait, but not always
+    wait = error.headers.get("Retry-After") or ""
+    return LimitReached(time.time() + (int(wait) if wait.isdigit() else 3600))
 
 
 def published(link):
@@ -38,6 +47,8 @@ def published(link):
     except urllib.error.HTTPError as error:
         if error.code == 404:
             raise LookupError(f"There is no {MANIFEST} at this GitHub link") from None
+        if error.code == 429:
+            raise too_many(error) from None
         raise RuntimeError(f"GitHub answers with error {error.code}") from None
     except (UnicodeError, json.JSONDecodeError):
         raise ValueError(f"{MANIFEST} on GitHub could not be read") from None
@@ -49,7 +60,9 @@ def download(address):
     try:
         with open_url(address) as response:
             data = response.read(MOST_BYTES + 1)
-    except (OSError, ValueError, http.client.HTTPException):
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        if getattr(error, "code", 0) == 429 and address.startswith("https://codeload.github.com/"):
+            raise too_many(error) from None
         raise RuntimeError("The plugin could not be downloaded") from None
     if len(data) > MOST_BYTES:
         raise RuntimeError("This download is too big for a plugin")
@@ -118,16 +131,43 @@ def is_link(folder):
 
 class Store:
     def __init__(self):
-        self.lock = threading.Lock()
-        self.new, self.errors = {}, {}
+        self.lock, self.checking = threading.Lock(), threading.Lock()
+        self.file = DATA / "plugin-updates.json"
+        saved = media.read_json(self.file, {})
+        # a newer app can run more of them
+        known = saved if saved.get("app") == VERSION else {}
+        self.new, self.errors = known.get("new", {}), known.get("errors", {})
+        self.checked = known.get("checked", 0)
+        self.limited = known.get("limited", 0)  # until when GitHub does not answer
+
+    def newer(self, name):
+        # the version it can be updated to
+        entry, found = host.entries.get(name), self.new.get(name, "")
+        return found if entry and numbers(found) > numbers(entry.about["version"]) else ""
 
     def waiting(self):
-        return [host.entries[i].about["name"] for i in list(self.new) if i in host.entries]
+        return [host.entries[i].about["name"] for i in list(self.new) if self.newer(i)]
+
+    def recent(self):
+        return time.time() < max(self.limited, self.checked + CHECK_AGE)
 
     def check(self):
+        with self.checking:
+            if time.time() < self.limited:
+                raise LimitReached(self.limited)
+            self._check()
+            if time.time() < self.limited:
+                raise LimitReached(self.limited)
+
+    def _check(self):
         asked = [e for e in list(host.entries.values()) if e.about["github"]]
+        done = True
 
         def look(entry):
+            nonlocal done
+            before = self.new.get(entry.id, ""), self.errors.get(entry.id, "")
+            if time.time() < self.limited:
+                return before  # no use to ask for the rest
             try:
                 about = published(entry.about["github"])
                 if about["id"] != entry.own_id:
@@ -136,14 +176,26 @@ class Store:
                 if newer and numbers(about["app"]) > numbers(VERSION):
                     return "", f"{about['version']} needs Awoovie {about['app']}"
                 return about["version"] if newer else "", ""
+            except LimitReached as error:
+                self.limited = error.until
+                log("Could not check all plugins for updates", "warning", error, simple=False)
+                return before
             except Exception as error:
                 log(f"Could not check {entry.about['name']} for updates", "warning", error, simple=False)
+                done = done and isinstance(error, (LookupError, ValueError))
                 return "", "Not found on GitHub" if isinstance(error, LookupError) else str(error)
 
         with ThreadPoolExecutor(4) as pool:
             answers = dict(zip([e.id for e in asked], pool.map(look, asked)))
         self.new = {i: version for i, (version, _) in answers.items() if version}
         self.errors = {i: error for i, (_, error) in answers.items() if error}
+        # when GitHub was not there it can be tried again right away
+        self.checked = time.time() if done else 0
+        self._keep()
+
+    def _keep(self):
+        about = {"new": self.new, "errors": self.errors, "checked": self.checked, "limited": self.limited}
+        media.write_json(self.file, {"app": VERSION, **about})
 
     def add(self, link):
         # from a repository, or from a link to a zip

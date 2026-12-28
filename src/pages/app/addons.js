@@ -210,8 +210,12 @@ const checkButton = working(
   'Check Now',
   'Checking…',
   async () => {
-    await api('plugin_check');
-    await loadPlugins();
+    try {
+      await api('plugin_check');
+    } finally {
+      // some can be checked before GitHub stops answering
+      await loadPlugins();
+    }
     if (!addons.some((p) => p.new)) say('No plugin updates');
   },
   'needs-host',

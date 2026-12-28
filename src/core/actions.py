@@ -506,7 +506,7 @@ def _plugins(data):
     # added ones are not shown to the website with what is in their settings
     found = [p for p in host.overview(careful=away) if p["bundled"] or not away]
     for plugin in found:
-        plugin["new"] = store.new.get(plugin["id"], "")
+        plugin["new"] = store.newer(plugin["id"])
         plugin["problem"] = store.errors.get(plugin["id"], "")
     return {
         "plugins": found,

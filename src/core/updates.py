@@ -185,8 +185,11 @@ class Updates:
                 before = [*self.waiting(), *store.waiting()]
                 if config["check_updates"] and not self.recent():
                     self.check()
-                if config["check_plugins"]:
-                    store.check()
+                if config["check_plugins"] and not store.recent():
+                    try:
+                        store.check()
+                    except firstrun.LimitReached:
+                        pass  # tomorrow again, it is in the log
                 with self.lock:
                     fresh = [n for n in [*self.waiting(), *store.waiting()] if n not in before]
                 if fresh:

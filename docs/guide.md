@@ -74,6 +74,7 @@ It also checks when you open Settings, at most once an hour. Turn off "Check for
 there to only check when you press "Check Now". Plugins have their own switch on the Plugins page.
 
 GitHub answers a limited number of times an hour. When that runs out, the app says when you can try again.
+Plugins don't count for that limit, so you can have many of them.
 
 Turn on "Get Pre-Release Versions of Awoovie" there to try new versions early. They can have more bugs.
 When you turn it off, you keep the version you have until a newer finished one is out.
