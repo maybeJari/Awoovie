@@ -24,6 +24,10 @@ the website goes on.
 - The link works as long as someone is in the party, on the website or in VRChat. The next party has its own.
 - Videos from a Jellyfin and External are not shown.
 
+A movie or series with more than one language has "VRChat Audio" on its page, and "VRChat Subtitles" when it has any.
+The subtitles are drawn into the picture. Copy a new link after you choose. Default is what the app does by itself:
+the preferred audio from Settings, and for anime Japanese with English subtitles.
+
 **Watch Together** can also let people in who have no account. Turn on "Invite Links Work Without an Account" in its
 settings in the app. The invite link of a watch party then opens a page where they type a name and watch along.
 

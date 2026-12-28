@@ -10,13 +10,20 @@ function goesOn(f) {
   return files.some((o) => o.episode !== null && later(o) && works(o));
 }
 const withNext = (f) => autoplay.has(f.key) && goesOn(f);
+// converted anime has its subtitles in a file, which players there can't show
+const drawn = (f) => f.converted && f.anime && status.transcode;
+// the languages someone picked for a movie or series, empty is what the app chooses
+const looks = JSON.parse(store.get('vrchat-languages') || '{}');
+const lookOf = (key) => ({ audio: '', subtitles: '', ...looks[key] });
+const picked = (f) => status.transcode && !f.server && !!(lookOf(f.key).audio || lookOf(f.key).subtitles);
 async function link(f) {
   const next = withNext(f);
   if (startsParty(f)) return partyLink(f, next);
-  if (f.converted && !next) return fileUrl(f);
+  if (f.converted && !next && !drawn(f) && !picked(f)) return fileUrl(f);
   if (f.server) return sharedLink(f, pluginId);
-  const r = next
-    ? await ask(`web/plugin/${pluginId}/episodes?` + new URLSearchParams({ id: f.url }))
+  const own = next ? 'episodes' : (drawn(f) || picked(f)) && 'one';
+  const r = own
+    ? await ask(`web/plugin/${pluginId}/${own}?` + new URLSearchParams({ id: f.url, ...lookOf(f.key) }))
     : await ask('web/link/stream?' + new URLSearchParams({ id: f.source.id, for: pluginId }));
   if (r.status === 401) signIn();
   if (!r.ok) throw new Error('Could not copy the link');
@@ -27,7 +34,7 @@ const copied = (f) =>
     ? 'Link copied. The watch party starts when VRChat plays it, and is on the front page here to join.'
     : withNext(f)
       ? 'Link copied. Paste it into an AVPro player in VRChat, the next episodes play after this one.'
-      : f.converted
+      : f.converted && !drawn(f) && !picked(f)
         ? 'VRChat link copied'
         : 'Link copied. Paste it into an AVPro player in VRChat, no need to convert first.';
 async function copyLink(f) {
@@ -73,7 +80,7 @@ async function askParty(data) {
   return out;
 }
 async function partyLink(f, next) {
-  const { id, url } = await askParty({ file: placeKey(f), next });
+  const { id, url } = await askParty({ file: placeKey(f), next, ...lookOf(f.key) });
   if (!shared.mine.some((m) => m.id === id)) shared.mine.push({ id, file: placeKey(f) });
   checkStatus().catch(() => {}); // so it is on the front page right away
   return new URL(url, home).href;
@@ -82,7 +89,9 @@ async function partyLink(f, next) {
 const copies = (text) =>
   Promise.resolve(navigator.clipboard?.writeText(text).then(() => true)).then(Boolean, () => false);
 async function shareParty(on, byItself, id = party.room.id) {
-  const out = await askParty({ id, on });
+  // from the front page it stays as the people in it chose
+  const look = on && now && party.room?.id === id ? lookOf(now.title.key) : {};
+  const out = await askParty({ id, on, ...look });
   shared.open = shared.open.filter((other) => other !== id).concat(on ? [id] : []);
   drawShare();
   markRooms();
@@ -208,6 +217,61 @@ function showShare(found) {
   markRooms();
 }
 
+// which audio and subtitles VRChat gets, only shown when there is something to choose
+const languages = new Map();
+const spoken = new Intl.DisplayNames(['en'], { type: 'language' });
+function nameOf(code) {
+  if (code === 'und') return 'Unknown';
+  try {
+    return spoken.of(code);
+  } catch {
+    return code.toUpperCase();
+  }
+}
+function pickLanguages(t) {
+  const box = el('div', { className: 'vrlanguages' });
+  const files = t.files.filter((f) => !f.server && works(f)).slice(0, 3);
+  if (!status.transcode || t.external || !files.length) return box;
+  const fill = ({ audio, subtitles }) => {
+    const look = lookOf(t.key);
+    const pick = (kind, label, choices) => {
+      const input = el(
+        'select',
+        {},
+        ...choices.map(([value, textContent]) => el('option', { value, textContent })),
+      );
+      input.value = look[kind];
+      if (input.selectedIndex < 0) input.value = '';
+      input.onchange = () => {
+        looks[t.key] = { ...lookOf(t.key), [kind]: input.value };
+        store.set('vrchat-languages', JSON.stringify(looks));
+        toast('Copy a new VRChat link to use it');
+      };
+      return el('label', {}, label, input);
+    };
+    const named = (codes) =>
+      codes.map((code) => [code, nameOf(code)]).sort((a, b) => a[1].localeCompare(b[1]));
+    box.replaceChildren(
+      ...(audio.length > 1 ? [pick('audio', 'VRChat Audio', [['', 'Default'], ...named(audio)])] : []),
+      ...(subtitles.length
+        ? [pick('subtitles', 'VRChat Subtitles', [['', 'Default'], ['off', 'None'], ...named(subtitles)])]
+        : []),
+    );
+  };
+  const ids = files.map((f) => f.url).join(',');
+  if (languages.has(ids)) fill(languages.get(ids));
+  else
+    ask(`web/plugin/${pluginId}/languages?` + new URLSearchParams({ ids }))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((found) => {
+        if (!found) return;
+        languages.set(ids, found);
+        fill(found);
+      })
+      .catch(() => {});
+  return box;
+}
+
 function autoplaySwitch(t) {
   const box = el('input', { type: 'checkbox', checked: autoplay.has(t.key) });
   box.setAttribute('role', 'switch');
@@ -236,7 +300,11 @@ addPlugin(pluginId, {
   liveText: () => 'in VRChat Without Converting First',
   buttons: (f) => (works(f) ? [button(f)] : []),
   notes: (f) => (f.converted || f.server || !works(f) ? [] : ['Plays in VRChat Without Converting First.']),
-  titleButtons: (t) => [...(t.files.some(goesOn) ? [autoplaySwitch(t)] : []), planSwitch(t)],
+  titleButtons: (t) => [
+    ...(t.files.some(goesOn) ? [autoplaySwitch(t)] : []),
+    planSwitch(t),
+    pickLanguages(t),
+  ],
   titleMenu: (t, f, which) => [
     ['Copy VRChat Link' + (which && ` for${which}`), () => copyLink(f), !!works(f)],
   ],

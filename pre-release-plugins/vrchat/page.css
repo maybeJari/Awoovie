@@ -1,3 +1,15 @@
+.vrlanguages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 14px;
+}
+.vrlanguages label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
 .vrparty > * {
   width: fit-content;
 }

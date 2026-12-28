@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 
@@ -17,6 +18,7 @@ AHEAD = 3  # pieces that are ready before they are shown, players wait for that 
 KEEP = 4  # older ones that stay in the list, for players that are a bit behind
 DRIFT = 3  # seconds it may be off before it jumps
 STILLS = 6  # pictures to keep
+NO_LOOK = ("", "")  # the languages for audio and subtitles, when nobody chose any
 FIT = "scale='min(1920,iw)':'min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
 # the sign for a pause
 BARS = ",".join(
@@ -38,12 +40,23 @@ def file_of(place):
     return next((i for i in ready if place_of(i) == place and shown(i)), None)
 
 
+def chosen(look):
+    # an app from before can't do this, and doesn't offer it
+    return dict(zip(("audio", "subtitles"), look)) if any(look) else {}
+
+
+def source_of(item, look=NO_LOOK):
+    # a converted file only has one language, and its subtitles are not in it. Anime needs those as well.
+    original = original_of(item) if item["converted"] and (item.get("anime") or any(look)) else ""
+    return original if original and os.path.isfile(original) else path_of(item)
+
+
 class Party:
     # A watch party as a live video, for players that can't be told to pause or skip. Time is cut in slots as
     # long as one piece, and what each will show is decided a little ahead. While the party is paused that is
     # a picture of where it is.
-    def __init__(self, room, find, folder):
-        self.room, self.find, self.folder = room, find, folder
+    def __init__(self, room, find, folder, look=lambda: NO_LOOK):
+        self.room, self.find, self.folder, self.look = room, find, folder, look
         self.lock, self.drawing = threading.Lock(), threading.Lock()
         self.slots, self.cuts = [], 0
         self.files, self.stills, self.lost = {}, {}, set()
@@ -117,18 +130,20 @@ class Party:
 
     def _file(self, place):
         item = file_of(place)
-        path = path_of(item) if item else ""
+        look = self.look()
+        path = source_of(item, look) if item else ""
         if not path or path in self.lost:
             return ""
-        code = file_id(path)
+        code = file_id(path + "|".join(look))
         if code not in self.files:
             try:
-                listed = playlist_of([(path, "")], "").splitlines()
+                listed = playlist_of([(path, "")], "", **chosen(look)).splitlines()
             except RuntimeError:
                 self.lost.add(path)
                 return ""
             pieces = [float(line[8:].rstrip(",")) for line in listed if line.startswith("#EXTINF:")]
-            self.files[code] = {"path": path, "original": original_of(item) or "", "pieces": pieces}
+            about = {"path": path, "original": original_of(item) or "", "look": look}
+            self.files[code] = {**about, "pieces": pieces}
             mark_opened(item)
         return code
 
@@ -138,7 +153,8 @@ class Party:
         if code in self.files:
             file = self.files[code]
             # everyone sees the same, so they count as one viewer
-            return stream_piece(file["path"], f"party-{self.room}", number, file["original"])
+            viewer = f"party-{self.room}"
+            return stream_piece(file["path"], viewer, number, file["original"], **chosen(file["look"]))
         with self.lock:
             still = self.stills.get(code)
         if not still:

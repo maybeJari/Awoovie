@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 import shutil
 import time
@@ -14,13 +15,17 @@ from core.plugin_api import (
     mark_opened,
     original_of,
     own_link,
-    path_of,
     playlist_of,
     shown,
     stream_piece,
 )
 
-from .party import Party, file_of, place_of
+from .party import NO_LOOK, Party, chosen, file_of, place_of, source_of
+
+try:
+    from core.plugin_api import languages_of
+except ImportError:  # an app from before this
+    languages_of = None
 
 IN_A_ROW = 12  # episodes in one link
 PATIENCE, QUIET = 900, 45  # seconds a party waits for VRChat to open it, and to come back
@@ -51,6 +56,35 @@ def episodes_from(wanted):
     return [episodes[e] for e in sorted(episodes)][:IN_A_ROW]
 
 
+def only(wanted):
+    # one video, the same way
+    items = [i for part in library_items() for i in part if shown(i) and not i.get("download")]
+    found = next((i for i in items if play_id(i) == wanted), None)
+    return [[found]] if found else []
+
+
+def look_from(sent):
+    # the languages for audio and subtitles that someone picked
+    if not languages_of:
+        return NO_LOOK
+    audio, subtitles = str(sent.get("audio", "")), str(sent.get("subtitles", ""))
+    code = r"(?:[a-z]{2,3})?"
+    return (audio, subtitles) if re.fullmatch(code, audio) and re.fullmatch(code, subtitles) else NO_LOOK
+
+
+def with_look(name, look):
+    # it goes into the names of the files in a link: ja_en_index.m3u8
+    return "_".join([*(part or "x" for part in look), name]) if any(look) else name
+
+
+def look_in(name):
+    parts = name.split("_")
+    if len(parts) != 3:
+        return NO_LOOK, name
+    look = {"audio": parts[0], "subtitles": parts[1]}
+    return look_from({k: "" if v == "x" else v for k, v in look.items()}), parts[2]
+
+
 def party_id(room):
     return file_id(f"party {room}")
 
@@ -62,9 +96,10 @@ class VRChat(Plugin):
     def setup(self):
         self.parties, self.open = {}, set()  # open has the rooms that are sent to VRChat
         self.begun = {}  # the ones that began with a link, they go on without anyone on the website
+        self.looks = {}  # the languages for the rooms
 
     def start(self):
-        self.parties, self.open, self.begun = {}, set(), {}
+        self.parties, self.open, self.begun, self.looks = {}, set(), {}, {}
         shutil.rmtree(self.data / "stills", ignore_errors=True)
         self.loop(self._look_after, 10, "Could not look after the watch parties in VRChat")
 
@@ -77,17 +112,48 @@ class VRChat(Plugin):
 
     def web(self, request):
         if request.path == "party" and request.body is not None and request.body.get("file"):
-            return self._begin(str(request.body["file"]), request.body.get("next") is True, request.user)
+            goes_on = request.body.get("next") is True
+            return self._begin(str(request.body["file"]), goes_on, request.user, look_from(request.body))
         if request.path == "party" and request.body is not None:
-            return self._share_party(str(request.body.get("id", "")), request.body.get("on"), request.user)
-        # one link that goes on with the next episodes
-        if request.path != "episodes":
+            look = look_from(request.body) if "audio" in request.body else None
+            wanted, on = str(request.body.get("id", "")), request.body.get("on")
+            return self._share_party(wanted, on, request.user, look)
+        # one link that goes on with the next episodes, or for a converted video that needs subtitles in it
+        if request.path == "languages":
+            return self._languages(request.query.get("ids", "").split(",")[:3])
+        if request.path not in ("episodes", "one"):
             raise LookupError("Not found")
         url = request.query.get("id", "")
         item = next((i for part in library_items() for i in part if i["url"] == url), None)
+        look = look_from(request.query)
+        if converts_live() and item and shown(item):
+            self._prepare(item, look)
+        if request.path == "one" and converts_live() and item and shown(item):
+            return {"url": own_link(play_id(item), request.user, self, with_look("one.m3u8", look))}
         if not converts_live() or not item or not episodes_from(play_id(item)):
             raise LookupError("This episode is not available")
-        return {"url": own_link(play_id(item), request.user, self, "index.m3u8")}
+        return {"url": own_link(play_id(item), request.user, self, with_look("index.m3u8", look))}
+
+    @staticmethod
+    def _prepare(item, look):
+        # asking for the list makes the app read the subtitles, so they are there when VRChat opens the link
+        try:
+            playlist_of([(source_of(item, look), "")], "", **chosen(look))
+        except (OSError, RuntimeError, ValueError):
+            pass  # it is said when it plays
+
+    def _languages(self, urls):
+        # of a few files of a movie or series, reading all of them would take long
+        found = {"audio": [], "subtitles": []}
+        items = [i for part in library_items() for i in part if i["url"] in urls and shown(i)]
+        for item in items if languages_of and converts_live() else []:
+            try:
+                path = source_of(item, ("x", "x"))
+                for kind, languages in languages_of(path).items():
+                    found[kind] += [code for code in languages if code not in found[kind]]
+            except (OSError, RuntimeError, ValueError):
+                continue  # not a video, or still being written
+        return found
 
     def status(self, user):
         on = self.setting("parties") and converts_live()
@@ -129,12 +195,13 @@ class VRChat(Plugin):
             room = next((r for r in rooms if party_id(r) == wanted), None)
             if room:
                 find = lambda: self._shared().get(room)
-                self.parties.setdefault(wanted, Party(room, find, self.data / "stills"))
+                look = lambda: self.looks.get(room, NO_LOOK)
+                self.parties.setdefault(wanted, Party(room, find, self.data / "stills", look))
         return self.parties.get(wanted)
 
     # ---- parties that begin in VRChat
 
-    def _begin(self, file, goes_on, user):
+    def _begin(self, file, goes_on, user, look=NO_LOOK):
         together = self.host.on("together")
         if not self.setting("parties") or not converts_live() or not self._rooms_of(together):
             raise LookupError("Watch parties in VRChat are turned off")
@@ -159,6 +226,8 @@ class VRChat(Plugin):
             }
             self.log(f"{user} started a watch party for VRChat", "watch")
         self.open = {i for i in self.open if i in rooms} | {room}
+        self.looks = {i: found for i, found in self.looks.items() if i in rooms} | {room: look}
+        self._prepare(file_of(file), look)
         return {"id": room, "url": own_link(party_id(room), user, self, "index.m3u8")}
 
     @staticmethod
@@ -211,7 +280,7 @@ class VRChat(Plugin):
         if begun and rooms:
             rooms.leave(room, begun["viewer"])
 
-    def _share_party(self, wanted, on, user):
+    def _share_party(self, wanted, on, user, look=None):
         rooms = self._rooms()
         room = rooms.get(wanted)
         if not room or user not in room["people"] and (on is not True or wanted not in self._listed(user)):
@@ -226,6 +295,9 @@ class VRChat(Plugin):
         if not file_of(room["file"]):
             raise LookupError("This video can't be sent to VRChat")
         self.open = {i for i in self.open if i in rooms} | {wanted}
+        if look is not None:
+            self.looks[wanted] = look
+            self._prepare(file_of(room["file"]), look)
         return {"url": own_link(party_id(wanted), user, self, "index.m3u8")}
 
     def stream(self, wanted, name, viewer, user):
@@ -239,23 +311,25 @@ class VRChat(Plugin):
             if not number.isdigit() or ending != "ts":
                 raise LookupError("Not found")
             return Reply(party.piece(code, int(number)), "video/mp2t")
-        following = episodes_from(wanted) if converts_live() else []
-        if name == "index.m3u8" and following:
-            files = [(path_of(e[0]), play_id(e[0]) + ".") for e in following]
-            return Reply(playlist_of(files, viewer).encode(), "application/vnd.apple.mpegurl")
+        look, name = look_in(name)
+        following = (episodes_from(wanted) or only(wanted)) if converts_live() else []
+        if name in ("index.m3u8", "one.m3u8") and following:
+            following = following[:1] if name == "one.m3u8" else following
+            files = [(source_of(e[0], look), with_look(play_id(e[0]) + ".", look)) for e in following]
+            return Reply(playlist_of(files, viewer, **chosen(look)).encode(), "application/vnd.apple.mpegurl")
         code, number, ending = [*name.split("."), "", "", ""][:3]
-        path, original = self._file(following, code)
+        path, original = self._file(following, code, look)
         if not number.isdigit() or ending != "ts" or not os.path.isfile(path or "-"):
             raise LookupError("This episode is not available")
-        return Reply(stream_piece(path, viewer, int(number), original), "video/mp2t")
+        return Reply(stream_piece(path, viewer, int(number), original, **chosen(look)), "video/mp2t")
 
     @staticmethod
-    def _file(following, code):
+    def _file(following, code, look):
         for item in (i for episode in following for i in episode):
             original = original_of(item) or ""
             if play_id(item) == code:
                 mark_opened(item)
-                return path_of(item), original
+                return source_of(item, look), original
             if item["converted"] and original and file_id(original) == code:
                 # converted since the player got its list, it stays with the original
                 return find_original(code), original
