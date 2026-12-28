@@ -25,15 +25,17 @@ BARS = ",".join(
 )
 
 
-def file_of(place):
-    # the best file for what the room is watching, called the same as placeKey() on the page
-    def name(i):
-        number = i["file"] if i["episode"] is None else i["episode"]
-        return i["key"] if i["season"] is None else f"{i['key']}|{i['season']}|{number}"
+def place_of(i):
+    # what a room calls the video it is watching, the same as placeKey() on the page
+    number = i["file"] if i["episode"] is None else i["episode"]
+    return i["key"] if i["season"] is None else f"{i['key']}|{i['season']}|{number}"
 
+
+def file_of(place):
+    # the best file for it
     items, pending = library_items()
     ready = items + [i for i in pending if i["source"] and not i["download"]]
-    return next((i for i in ready if name(i) == place and shown(i)), None)
+    return next((i for i in ready if place_of(i) == place and shown(i)), None)
 
 
 class Party:
@@ -63,6 +65,18 @@ class Party:
                 lines += ["#EXT-X-DISCONTINUITY"] if slot["cut"] else []
                 lines += [f"#EXTINF:{slot['seconds']:.3f},", f"{slot['code']}.{slot['number']}.ts"]
             return "\n".join(lines + ([""] if state else ["#EXT-X-ENDLIST", ""]))
+
+    def planned(self):
+        # for how many seconds from now it is decided what they will show
+        with self.lock:
+            until = (self.slots[-1]["slot"] + 1) * self.seconds if self.slots else 0
+        return max(0, until - time.monotonic())
+
+    def over(self, state):
+        # whether the rest of the video in this room is on its way already
+        code = self._file(state["file"])
+        length = sum(self.files[code]["pieces"]) if code else 0
+        return bool(code) and state["playing"] and state["at"] + self.planned() >= length - 0.5
 
     def _go_on(self, state, now):
         current = int(now // self.seconds)

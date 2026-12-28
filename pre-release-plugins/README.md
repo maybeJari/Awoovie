@@ -7,11 +7,13 @@ Plugins that are not part of the stable version of Awoovie yet. The app reads th
 
 ## What is here now
 
-**VRChat Playback** also works with Watch Together. Turn on "Watch Parties in VRChat" in its settings in the app.
-On the website, open a movie or series, turn on "VRChat Watch Party" and play it. That starts a watch party and
-copies its link for VRChat. In a party that is going on, the same switch is in the window of Watch Together. The link
-shows what the party is showing, also when someone pauses, skips or picks another video. Turn it off to end
-it in VRChat, the party on the website goes on.
+**VRChat Playback** also works with Watch Together. Turn on "Watch Parties in VRChat" in its settings in the
+app. On the website, open a movie or series, turn on "VRChat Watch Party" and press "Copy VRChat Link". The
+party starts when VRChat plays that link. Others can join it on the front page, and it goes on as long as
+someone watches it in VRChat. Playing the video on the website starts one as well, and copies its link. In a
+party that is going on, the same switch is in the window of Watch Together. The link shows what the party is
+showing, also when someone pauses, skips or picks another video. Turn it off to end it in VRChat, the party on
+the website goes on.
 
 - It is a live stream: everything arrives 10 to 15 seconds later, and a pause is a picture with a pause sign.
 - It needs an AVPro player and "Convert Originals While They Play" in the settings of Online Converter.
@@ -19,7 +21,7 @@ it in VRChat, the party on the website goes on.
   "Also in VRChat".
 - Any watch party on the front page has "Copy VRChat Link" next to Join, to watch it in VRChat without joining in a
   browser. People in the party can turn that off with the switch.
-- The link works as long as someone is in the party on the website. The next party has its own.
+- The link works as long as someone is in the party, on the website or in VRChat. The next party has its own.
 - Videos from a Jellyfin and External are not shown.
 
 **Watch Together** can also let people in who have no account. Turn on "Invite Links Work Without an Account" in its

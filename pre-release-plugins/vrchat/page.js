@@ -12,6 +12,7 @@ function goesOn(f) {
 const withNext = (f) => autoplay.has(f.key) && goesOn(f);
 async function link(f) {
   const next = withNext(f);
+  if (startsParty(f)) return partyLink(f, next);
   if (f.converted && !next) return fileUrl(f);
   if (f.server) return sharedLink(f, pluginId);
   const r = next
@@ -22,11 +23,13 @@ async function link(f) {
   return new URL((await r.json()).url, home).href;
 }
 const copied = (f) =>
-  withNext(f)
-    ? 'Link copied. Paste it into an AVPro player in VRChat, the next episodes play after this one.'
-    : f.converted
-      ? 'VRChat link copied'
-      : 'Link copied. Paste it into an AVPro player in VRChat, no need to convert first.';
+  startsParty(f)
+    ? 'Link copied. The watch party starts when VRChat plays it, and is on the front page here to join.'
+    : withNext(f)
+      ? 'Link copied. Paste it into an AVPro player in VRChat, the next episodes play after this one.'
+      : f.converted
+        ? 'VRChat link copied'
+        : 'Link copied. Paste it into an AVPro player in VRChat, no need to convert first.';
 async function copyLink(f) {
   await copy(await link(f));
   toast(copied(f));
@@ -49,24 +52,37 @@ function button(f) {
 }
 // a switch in the window of Watch Together. It sends the party to VRChat with one link, also when someone
 // pauses, skips or picks another video
-let shared = { parties: false, open: [], listed: [], fits: [] };
+let shared = { parties: false, open: [], listed: [], fits: [], mine: [] };
 const partyBox = el('div', { className: 'vrparty' });
 const partyOn = () => !!party.room && shared.open.includes(party.room.id);
 // the titles that start a party for VRChat when someone plays them, and the video that did it already
 const planned = new Set();
 let begun = null,
-  waiting = false;
+  waiting = false,
+  joining = '';
+// with the switch on, a link starts the party too. It goes on as long as someone watches in VRChat
+const startsParty = (f) => !now && shared.parties && !f.server && planned.has(f.key);
+async function askParty(data) {
+  const r = await ask(`web/plugin/${pluginId}/party`, {
+    method: 'POST',
+    headers: { 'X-Media': '1' },
+    body: JSON.stringify(data),
+  });
+  const out = await r.json();
+  if (!r.ok) throw new Error(out.error || 'That did not work. Try again.');
+  return out;
+}
+async function partyLink(f, next) {
+  const { id, url } = await askParty({ file: placeKey(f), next });
+  if (!shared.mine.some((m) => m.id === id)) shared.mine.push({ id, file: placeKey(f) });
+  checkStatus().catch(() => {}); // so it is on the front page right away
+  return new URL(url, home).href;
+}
 // says whether it worked, some browsers only allow this right after a click
 const copies = (text) =>
   Promise.resolve(navigator.clipboard?.writeText(text).then(() => true)).then(Boolean, () => false);
 async function shareParty(on, byItself, id = party.room.id) {
-  const r = await ask(`web/plugin/${pluginId}/party`, {
-    method: 'POST',
-    headers: { 'X-Media': '1' },
-    body: JSON.stringify({ id, on }),
-  });
-  const out = await r.json();
-  if (!r.ok) throw new Error(out.error || 'That did not work. Try again.');
+  const out = await askParty({ id, on });
   shared.open = shared.open.filter((other) => other !== id).concat(on ? [id] : []);
   drawShare();
   markRooms();
@@ -111,11 +127,16 @@ function drawPlan() {
   const box = el('input', { type: 'checkbox', checked: planned.has(t.key) });
   box.setAttribute('role', 'switch');
   box.onchange = () => {
-    if (!box.checked) return planned.delete(t.key);
+    if (!box.checked) {
+      planned.delete(t.key);
+      const over = shared.mine.filter((m) => m.file === t.key || m.file.startsWith(t.key + '|'));
+      for (const { id } of over) tryShare(false, false, id);
+      return;
+    }
     planned.add(t.key);
-    toast('Now play it. That starts a watch party and copies its link for VRChat.');
+    toast('Now press Copy VRChat Link, or play it here. Both start a watch party.');
   };
-  const title = 'Playing this starts a watch party and copies its link for VRChat. Needs an AVPro player.';
+  const title = 'Copy VRChat Link and playing it here both start a watch party. Needs an AVPro player.';
   planBox.replaceChildren(el('label', { className: 'toggle', title }, box, 'VRChat Watch Party'));
 }
 function planSwitch(t) {
@@ -127,6 +148,12 @@ function planSwitch(t) {
 video.addEventListener('playing', () => {
   if (!now || begun === now || party.room || !shared.parties || !planned.has(now.title.key)) return;
   begun = now;
+  // the one that a link started already
+  const mine = shared.mine.find((m) => m.file === placeKey(now.file));
+  if (mine) {
+    joining = mine.id;
+    return location.replace('#together/' + mine.id);
+  }
   waiting = true;
   party.draw();
   panel?.querySelector('button.primary')?.click();
@@ -137,6 +164,11 @@ if (panel)
     if (panel.contains(partyBox)) return;
     drawShare();
     panel.append(partyBox);
+    if (party.room && joining === party.room.id) {
+      joining = '';
+      // VRChat has not opened it yet
+      if (!party.room.playing) party.tell({ playing: true });
+    }
     if (party.room && waiting && begun === now) {
       waiting = false;
       return tryShare(true, true);
