@@ -22,8 +22,10 @@ class Rooms:
     def __init__(self, log):
         self.rooms, self.changed, self.log = {}, threading.Condition(), log
 
-    def start(self, user, viewer, file, at, playing):
+    def start(self, user, viewer, file, at, playing, private=False):
         room = {
+            "owner": user,
+            "private": private,  # only people with the link find it
             "id": secrets.token_hex(5),
             "key": secrets.token_urlsafe(16),  # in the invite link for people without an account
             "alone": 0,  # since when there are only guests
@@ -51,7 +53,7 @@ class Rooms:
 
     def _state(self, room):
         names = sorted({p["user"] for p in room["people"].values()})
-        about = {k: room[k] for k in ("id", "file", "playing", "mark", "note", "by")}
+        about = {k: room[k] for k in ("id", "file", "playing", "mark", "note", "by", "owner", "private")}
         return {
             **about,
             "at": self._place(room),
@@ -143,6 +145,16 @@ class Rooms:
         with self.changed:
             if viewer not in self._find(wanted)["people"]:
                 raise LookupError("You are not in this watch party anymore")
+
+    def set_private(self, wanted, user, private, viewer=""):
+        with self.changed:
+            room = self._find(wanted)
+            if user != room["owner"]:
+                raise LookupError("Only the one who started this watch party can change that")
+            if private != room["private"]:
+                room["private"] = private
+                self._news(room, f"{user} made this party {'private' if private else 'public'}", viewer)
+            return self._state(room)
 
     def drop_guests(self):
         with self.changed:

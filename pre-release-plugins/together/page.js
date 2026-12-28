@@ -2,6 +2,9 @@
 let room = null,
   openRooms = [];
 
+// VRChat Playback starts parties too and reads the same choice
+const wantsPrivate = () => store.get('party-private') === '1';
+
 const partyMark = () => ({ viewer: thisPage });
 async function askRoom(path, data = {}) {
   const r = await ask(`web/plugin/${pluginId}/${path}`, {
@@ -28,6 +31,7 @@ async function startRoom() {
       file: placeKey(now.file),
       at: video.currentTime,
       playing: !video.paused,
+      private: wantsPrivate(),
     });
     if (now !== mine) return sayGoodbye(state.id);
     enterRoom(state);
@@ -172,10 +176,28 @@ for (const name of ['play', 'pause'])
 addEventListener('pagehide', () => leaveRoom());
 
 // with an account, or for everyone when the owner allows that
-const inviteLink = () => room.invite || location.origin + location.pathname + '#together/' + room.id;
-async function copyInvite() {
-  await copy(inviteLink());
+const inviteLink = ({ id, invite }) =>
+  invite ? new URL(invite, home).href : location.origin + location.pathname + '#together/' + id;
+async function copyInvite(which = room) {
+  await copy(inviteLink(which));
   toast('Invite link copied. Send it to your friends.');
+}
+function privateSwitch(checked, change) {
+  const box = el('input', { type: 'checkbox', checked });
+  box.setAttribute('role', 'switch');
+  box.onchange = () => change(box.checked);
+  const title = 'Not on the front page of others. Only people with the invite link can join.';
+  return el('label', { className: 'toggle', title }, box, 'Private Watch Party');
+}
+async function setPrivate(on, id = room.id) {
+  try {
+    applyRoom(await askRoom(id + '/private', { private: on }));
+    store.set('party-private', on ? '1' : ''); // the next one starts the same way
+    await checkStatus();
+  } catch (e) {
+    toast(offline ? 'Host Server is Offline' : e.message);
+    drawParty();
+  }
 }
 function drawParty() {
   $('partybtn').hidden = !now || !!now.title.external;
@@ -189,13 +211,29 @@ function drawParty() {
           ...(room.invite
             ? [el('p', { textContent: 'Anyone with the invite link can join, also without an account.' })]
             : []),
-          el('button', { className: 'primary', textContent: 'Copy Invite Link', onclick: copyInvite }),
+          ...(room.yours
+            ? [privateSwitch(room.private, (on) => setPrivate(on))]
+            : room.private
+              ? [el('p', { textContent: 'This party is private, only people with the link find it.' })]
+              : []),
+          el('button', {
+            className: 'primary',
+            textContent: 'Copy Invite Link',
+            onclick: () => copyInvite(),
+          }),
           el('button', { textContent: 'Leave', onclick: () => leaveRoom() }),
         ]
       : [
           el('p', {
             textContent:
-              'Friends with an account here join with a link or the Join button on their front page. Playing, pausing and skipping is shared.',
+              (wantsPrivate()
+                ? 'Friends can only join with the invite link.'
+                : 'Friends with an account here join with a link or the Join button on their front page.') +
+              ' Playing, pausing and skipping is shared.',
+          }),
+          privateSwitch(wantsPrivate(), (on) => {
+            store.set('party-private', on ? '1' : '');
+            drawParty();
           }),
           el('button', { className: 'primary', textContent: 'Start a Watch Party', onclick: startRoom }),
         ]),
@@ -225,7 +263,22 @@ function drawRooms(rooms) {
           'span',
           { textContent: `${r.people.join(', ')} ${r.people.length > 1 ? 'are' : 'is'} watching ` },
           el('b', { textContent: r.title }),
+          r.private ? el('span', { className: 'dim', textContent: ' · Private' }) : '',
         ),
+        ...(r.yours
+          ? [el('button', { textContent: 'Invite', title: 'Copy Invite Link', onclick: () => copyInvite(r) })]
+          : []),
+        ...(r.owner
+          ? [
+              el('button', {
+                textContent: r.private ? 'Make Public' : 'Make Private',
+                title: r.private
+                  ? 'Show it on the front page of others'
+                  : 'Only you see it here then. Others need the invite link to join.',
+                onclick: () => setPrivate(!r.private, r.id),
+              }),
+            ]
+          : []),
         el('button', { className: 'primary', textContent: 'Join', onclick: () => joinRoom(r.id) }),
       ),
     ),

@@ -59,7 +59,7 @@ function button(f) {
 }
 // a switch in the window of Watch Together. It sends the party to VRChat with one link, also when someone
 // pauses, skips or picks another video
-let shared = { parties: false, open: [], listed: [], fits: [], mine: [] };
+let shared = { parties: false, private: false, open: [], listed: [], fits: [], mine: [] };
 const partyBox = el('div', { className: 'vrparty' });
 const partyOn = () => !!party.room && shared.open.includes(party.room.id);
 // the titles that start a party for VRChat when someone plays them, and the video that did it already
@@ -79,8 +79,15 @@ async function askParty(data) {
   if (!r.ok) throw new Error(out.error || 'That did not work. Try again.');
   return out;
 }
+// the same choice as in the window of Watch Together
+const wantsHidden = () => shared.private && store.get('party-private') === '1';
 async function partyLink(f, next) {
-  const { id, url } = await askParty({ file: placeKey(f), next, ...lookOf(f.key) });
+  const { id, url } = await askParty({
+    file: placeKey(f),
+    next,
+    private: wantsHidden(),
+    ...lookOf(f.key),
+  });
   if (!shared.mine.some((m) => m.id === id)) shared.mine.push({ id, file: placeKey(f) });
   checkStatus().catch(() => {}); // so it is on the front page right away
   return new URL(url, home).href;
@@ -138,15 +145,35 @@ function drawPlan() {
   box.onchange = () => {
     if (!box.checked) {
       planned.delete(t.key);
+      drawPlan();
       const over = shared.mine.filter((m) => m.file === t.key || m.file.startsWith(t.key + '|'));
       for (const { id } of over) tryShare(false, false, id);
       return;
     }
     planned.add(t.key);
+    drawPlan();
     toast('Now press Copy VRChat Link, or play it here. Both start a watch party.');
   };
   const title = 'Copy VRChat Link and playing it here both start a watch party. Needs an AVPro player.';
-  planBox.replaceChildren(el('label', { className: 'toggle', title }, box, 'VRChat Watch Party'));
+  planBox.replaceChildren(
+    el('label', { className: 'toggle', title }, box, 'VRChat Watch Party'),
+    ...(shared.private && planned.has(t.key) ? [hideSwitch(t)] : []),
+  );
+}
+function hideSwitch(t) {
+  const box = el('input', { type: 'checkbox', checked: wantsHidden() });
+  box.setAttribute('role', 'switch');
+  box.onchange = () => {
+    store.set('party-private', box.checked ? '1' : '');
+    party.draw();
+    // the ones that a link started already
+    for (const { id } of shared.mine.filter((m) => m.file === t.key || m.file.startsWith(t.key + '|')))
+      askParty({ id, private: box.checked })
+        .then(() => checkStatus())
+        .catch((e) => toast(e.message));
+  };
+  const title = 'Not on the front page of others. Only people with the invite link can join.';
+  return el('label', { className: 'toggle', title }, box, 'Private Watch Party');
 }
 function planSwitch(t) {
   planFor = t;

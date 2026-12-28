@@ -235,6 +235,11 @@ and people with an account here also see a Join button on the front page. Everyo
 play, pause, skip and change the episode. After a skip it waits up to 12 seconds for
 people who are still loading. Films from the External tab can't be watched together.
 
+A party of your own that goes on elsewhere, like in VRChat, has an Invite button on your front page that copies
+its link. Turn on "Private Watch Party" in the same window before you start one, or under "VRChat Watch Party" on
+the page of a movie or series. Then only you see it on the front page, and others can only join with the invite
+link. Make Private and Make Public on the front page change it while it runs.
+
 ## Requests
 
 The plus button on the web page asks for a movie or series. Approve or decline it on

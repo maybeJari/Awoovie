@@ -22,13 +22,18 @@ class Together(Plugin):
         return Guests(self).answer(request)
 
     def _told(self, state, request):
-        # what the page of someone with an account gets, with the link for people who have none
+        # what the page of someone with an account gets
+        yours = state["owner"] == request.user
+        return {**state, "yours": yours, "invite": self._invite(state, request.base)}
+
+    def _invite(self, state, base=""):
+        # the link for people without an account, empty when they can't join
         if not self.setting("guests") or not item_at(state["file"]):
-            return state
+            return ""
         site = website_address()
         if not site.startswith("https://"):
-            site = home_address() or request.base  # only people at home can open it then
-        return {**state, "invite": f"{site}/party/{state['id']}/{self.rooms.key(state['id'])}"}
+            site = home_address() or base  # only people at home can open it then
+        return f"{site}/party/{state['id']}/{self.rooms.key(state['id'])}"
 
     def _shared(self, wanted, user):
         # a video that another plugin brings along, like one in a Jellyfin
@@ -49,9 +54,18 @@ class Together(Plugin):
     def status(self, user):
         found = []
         for room in self.rooms.open_rooms():
-            title = self._title(room["file"], user)
-            if title:
-                found.append({"id": room["id"], "people": room["people"], "title": title})
+            owner = user == room["owner"]
+            yours = owner or user in room["people"]
+            # a private one is only there for who started it
+            title = self._title(room["file"], user) if owner or not room["private"] else ""
+            if not title:
+                continue
+            about = {k: room[k] for k in ("id", "people", "private")}
+            about.update(title=title, owner=owner, yours=yours)
+            try:
+                found.append({**about, "invite": self._invite(room) if yours else ""})
+            except LookupError:
+                pass  # it ended just now
         return found
 
     def web(self, request):
@@ -68,9 +82,10 @@ class Together(Plugin):
             title = self._title(file, user)
             if not title:
                 raise LookupError("This video is not here anymore")
-            private = self._shared(file, user)  # what is in someone's jellyfin stays between them
-            self.log(f"{user} started a watch party", "watch", "" if private else title, simple=False)
-            return self._told(rooms.start(user, viewer, file, at, playing), request)
+            private = data.get("private") is True
+            hidden = private or self._shared(file, user)  # what is in someone's jellyfin stays between them
+            self.log(f"{user} started a watch party", "watch", "" if hidden else title, simple=False)
+            return self._told(rooms.start(user, viewer, file, at, playing, private), request)
         if do == "leave":
             rooms.leave(wanted, viewer)
             return {}
@@ -82,6 +97,8 @@ class Together(Plugin):
             state = rooms.ready(wanted, viewer, data.get("mark"))
         elif do == "settle":
             state = rooms.settle(wanted, viewer, at)
+        elif do == "private":
+            state = rooms.set_private(wanted, user, data.get("private") is True, viewer)
         elif do == "set":
             state = rooms.update(wanted, viewer, at, playing, file)
         else:

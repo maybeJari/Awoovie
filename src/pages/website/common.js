@@ -55,7 +55,8 @@ async function copy(text) {
     await navigator.clipboard.writeText(text);
   } catch {
     const t = el('textarea', { value: text });
-    $('dlg').append(t);
+    // only what is in the open window can be selected
+    ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append(t);
     t.select();
     document.execCommand('copy');
     t.remove();

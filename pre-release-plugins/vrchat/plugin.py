@@ -113,7 +113,16 @@ class VRChat(Plugin):
     def web(self, request):
         if request.path == "party" and request.body is not None and request.body.get("file"):
             goes_on = request.body.get("next") is True
-            return self._begin(str(request.body["file"]), goes_on, request.user, look_from(request.body))
+            private = request.body.get("private") is True
+            look = look_from(request.body)
+            return self._begin(str(request.body["file"]), goes_on, request.user, look, private)
+        if request.path == "party" and request.body is not None and "private" in request.body:
+            together = self.host.on("together")
+            if not self._can_hide():
+                raise LookupError("This version of Watch Together has no private parties")
+            hide = request.body["private"] is True
+            together.rooms.set_private(str(request.body.get("id", "")), request.user, hide)
+            return {}
         if request.path == "party" and request.body is not None:
             look = look_from(request.body) if "audio" in request.body else None
             wanted, on = str(request.body.get("id", "")), request.body.get("on")
@@ -157,11 +166,16 @@ class VRChat(Plugin):
 
     def status(self, user):
         on = self.setting("parties") and converts_live()
+        listed = self._listed(user) if on else []
         rooms = self._rooms() if on else {}
+        # nothing about the private ones of others
+        rooms = {i: r for i, r in rooms.items() if i in listed or user in r["people"]}
         return {
             "parties": on,
+            # whether Watch Together can hide one
+            "private": on and self._can_hide(),
             "open": [i for i in rooms if i in self.open],
-            "listed": self._listed(user) if rooms else [],
+            "listed": listed,
             # the ones that can be sent to VRChat
             "fits": [i for i, r in rooms.items() if file_of(r["file"])],
             # what this person began with a link, so watching it here joins that one
@@ -201,7 +215,10 @@ class VRChat(Plugin):
 
     # ---- parties that begin in VRChat
 
-    def _begin(self, file, goes_on, user, look=NO_LOOK):
+    def _can_hide(self):
+        return hasattr(self._rooms_of(self.host.on("together")), "set_private")
+
+    def _begin(self, file, goes_on, user, look=NO_LOOK, private=False):
         together = self.host.on("together")
         if not self.setting("parties") or not converts_live() or not self._rooms_of(together):
             raise LookupError("Watch parties in VRChat are turned off")
@@ -211,11 +228,14 @@ class VRChat(Plugin):
         for room, begun in list(self.begun.items()):
             if begun["user"] == user and room in rooms and rooms[room]["file"] == file:
                 begun["next"] = goes_on
+                if private and self._can_hide():  # copying the link again never makes it public
+                    together.rooms.set_private(room, user, True)
                 break
         else:
             viewer = f"vrchat-{secrets.token_hex(8)}"
             # it waits at the start until someone opens the link
-            room = together.rooms.start(user, viewer, file, 0, False)["id"]
+            hide = {"private": True} if private and self._can_hide() else {}
+            room = together.rooms.start(user, viewer, file, 0, False, **hide)["id"]
             until = time.monotonic() + PATIENCE
             self.begun[room] = {
                 "user": user,

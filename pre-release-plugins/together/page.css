@@ -1,5 +1,6 @@
 #rooms > div {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   margin-bottom: 14px;
@@ -7,10 +8,15 @@
   border-radius: 12px;
   background: var(--card);
 }
-#rooms span {
-  flex: 1;
+#rooms > div > span {
+  flex: 1 200px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  #rooms > div:has(button + button) > span {
+    flex-basis: 100%;
+  }
 }
 #partybtn {
   position: relative;
@@ -27,6 +33,10 @@
   color: var(--dim);
   font-size: 14px;
   line-height: 1.45;
+}
+#party .toggle {
+  width: fit-content;
+  margin-bottom: 12px;
 }
 #party button {
   margin: 0 6px 6px 0;
