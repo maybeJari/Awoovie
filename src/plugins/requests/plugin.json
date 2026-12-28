@@ -1,0 +1,9 @@
+{
+  "id": "requests",
+  "name": "Requests",
+  "version": "1.1.2",
+  "author": "Awoovie",
+  "description": "People can ask for movies and series that are not here yet.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/requests",
+  "app": "1.2.0"
+}

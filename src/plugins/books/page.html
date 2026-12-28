@@ -1,0 +1,32 @@
+<select id="bookview" aria-label="Sort Books" hidden>
+  <option value="title">By Title</option>
+  <option value="author">By Author</option>
+  <option value="series">By Series</option>
+  <option value="new">Newest First</option>
+  <option value="started">Started Reading</option>
+</select>
+<dialog id="reader" aria-label="Reader">
+  <div class="readerbar">
+    <button id="reader-close" class="icon" title="Close Book" aria-label="Close Book">
+      <svg class="i"><use href="#left" /></svg>
+    </button>
+    <b id="reader-title"></b>
+    <select id="reader-chapters" aria-label="Chapter"></select>
+    <select id="reader-look" aria-label="Colors">
+      <option value="dark">Dark</option>
+      <option value="sepia">Sepia</option>
+      <option value="light">Light</option>
+    </select>
+    <button id="reader-smaller" class="icon" title="Smaller Text" aria-label="Smaller Text">A−</button>
+    <button id="reader-bigger" class="icon" title="Bigger Text" aria-label="Bigger Text">A+</button>
+    <button id="reader-prev" class="icon" title="Previous" aria-label="Previous">
+      <svg class="i"><use href="#left" /></svg>
+    </button>
+    <button id="reader-next" class="icon" title="Next" aria-label="Next">
+      <svg class="i"><use href="#right" /></svg>
+    </button>
+    <span id="reader-place"></span>
+  </div>
+  <div id="page" tabindex="-1"></div>
+  <div id="reader-note" role="status"></div>
+</dialog>

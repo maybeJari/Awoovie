@@ -1,0 +1,29 @@
+{
+  "id": "converter",
+  "name": "Online Converter",
+  "version": "1.1.0",
+  "author": "Awoovie",
+  "description": "Converts files from the website, and originals while they play.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/converter",
+  "app": "1.2.0",
+  "settings": [
+    {
+      "key": "button",
+      "type": "check",
+      "label": "Convert Button on the Website",
+      "default": true
+    },
+    {
+      "key": "live",
+      "type": "check",
+      "label": "Convert Originals While They Play",
+      "default": true
+    },
+    {
+      "key": "max_streams",
+      "type": "number",
+      "label": "Originals Converted While Playing, at Most",
+      "default": 2
+    }
+  ]
+}

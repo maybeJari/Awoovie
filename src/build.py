@@ -1,3 +1,5 @@
+import ast
+import hashlib
 import json
 import os
 import re
@@ -9,11 +11,18 @@ import time
 import urllib.request
 from pathlib import Path
 
+from plugin_check import check
+from version import VERSION
+
 APP_URL = "http://127.0.0.1:8765/"
 SRC = Path(__file__).resolve().parent
 ROOT = SRC.parent
 NAME, OLD_NAMES = "Awoovie", ("Pawcorn", "MediaServer")
-EXE = f"{NAME}.exe"
+EXE, SETUP = f"{NAME}.exe", f"{NAME}-Setup.exe"
+# to use a newer one, change all three. The checksum is on its release page on GitHub
+INNO = "6.7.3"
+INNO_URL = f"https://github.com/jrsoftware/issrc/releases/download/is-{INNO.replace('.', '_')}/innosetup-{INNO}.exe"
+INNO_SHA256 = "9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732"
 SERVER_FILES = ("caddy.exe", "cloudflared.exe", "config.yml", "Caddyfile")
 OLD_FILES = (
     "app.py",
@@ -74,6 +83,22 @@ def close_app():
         time.sleep(1)
 
 
+def plugin_imports():
+    # plugins are read from their files, so PyInstaller does not see by itself what they need
+    names = set()
+    for file in (SRC / "plugins").rglob("*.py"):
+        for node in ast.walk(ast.parse(file.read_text("utf-8"))):
+            if isinstance(node, ast.Import):
+                names |= {a.name for a in node.names}
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                names.add(node.module)
+    # and what other people's plugins are likely to use
+    names |= {"asyncio", "configparser", "csv", "decimal", "fractions", "gzip", "imaplib", "mimetypes"}
+    names |= {"queue", "random", "smtplib", "sqlite3", "statistics", "string", "tarfile", "uuid", "wave"}
+    options = [f"--hidden-import={name}" for name in sorted(names)]
+    return options + [f"--collect-submodules={name}" for name in ("email", "html", "http", "urllib", "xml")]
+
+
 def build(work):
     subprocess.run(
         [
@@ -86,9 +111,12 @@ def build(work):
             "--name",
             NAME,
             "--icon",
-            str(SRC / "pages" / "icon.ico"),
+            str(SRC / "pages" / "shared" / "icon.ico"),
             "--add-data",
             f"{SRC / 'pages'}{os.pathsep}pages",
+            "--add-data",
+            f"{SRC / 'plugins'}{os.pathsep}plugins",
+            *plugin_imports(),
             "--distpath",
             f"{work}/dist",
             "--workpath",
@@ -100,6 +128,52 @@ def build(work):
         check=True,
     )
     return next(Path(work, "dist").iterdir())
+
+
+def inno_setup():
+    # makes the installer. It is only unpacked into .tools, nothing gets installed on this PC
+    folder = ROOT / ".tools" / f"innosetup-{INNO}"
+    compiler = folder / "ISCC.exe"
+    if compiler.is_file():
+        return compiler
+    print("Downloading Inno Setup, for making the installer...")
+    with urllib.request.urlopen(INNO_URL, timeout=60) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != INNO_SHA256:
+        raise RuntimeError("The Inno Setup download was damaged")
+    folder.mkdir(parents=True, exist_ok=True)
+    setup = folder / "download.exe"
+    setup.write_bytes(data)
+    try:
+        options = ["/PORTABLE=1", "/CURRENTUSER", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
+        subprocess.run([str(setup), *options, f"/DIR={folder}"], check=True, timeout=300)
+    finally:
+        setup.unlink(missing_ok=True)
+    if not compiler.is_file():
+        raise RuntimeError("Inno Setup could not be unpacked")
+    return compiler
+
+
+def make_setup(exe, out):
+    # four numbers is all Windows takes: 1.2.0-beta.3 is 1.2.0.3
+    numbers = (re.findall(r"\d+", VERSION) + ["0"] * 4)[:4]
+    values = {"Version": VERSION, "Numbers": ".".join(numbers), "Exe": exe, "Out": out}
+    options = [f"/D{name}={value}" for name, value in values.items()]
+    subprocess.run([str(inno_setup()), "/Q", *options, str(SRC / "installer.iss")], check=True)
+    return Path(out) / SETUP
+
+
+def try_setup(exe, work):
+    # the app itself is fine without it
+    if os.name != "nt":
+        return False
+    try:
+        shutil.move(str(make_setup(exe, Path(work) / "setup")), str(ROOT / SETUP))
+        return True
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        (ROOT / SETUP).unlink(missing_ok=True)  # an old one could be taken for this version
+        print(f"\n{SETUP} was not made: {error}")
+        return False
 
 
 def install(exe):
@@ -155,6 +229,9 @@ def tidy():
 
 
 def main():
+    problems = check()
+    if problems:
+        sys.exit("The plugins do not fit the app anymore:\n" + "\n".join(problems))
     status = ask_app()
     if status:
         confirm_close(status)
@@ -164,6 +241,7 @@ def main():
         else tempfile.TemporaryDirectory()
     ) as work:
         exe = build(work)
+        setup = try_setup(exe, work)
         # close it as late as possible so the website is only offline for a moment
         running = ask_app()
         if running:
@@ -183,6 +261,10 @@ def main():
         subprocess.Popen(command, cwd=ROOT, stdin=quiet, stdout=quiet, stderr=quiet)
     else:
         print("\nDone. Start", ROOT / EXE)
+    if setup:
+        print("To install it on another PC, use", ROOT / SETUP)
+    elif os.name == "nt":
+        sys.exit(2)  # build.bat stays open, so the reason can be read
 
 
 if __name__ == "__main__":

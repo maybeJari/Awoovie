@@ -6,16 +6,19 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import hosting
-import login
-from actions import action, api, autostart, close_everything, set_autostart
-from library import background, details, report_gpu, tidy, watch_downloads
-from services import front, services, watchdog
-from settings import (
+from website import hosting
+from website import login
+from core.actions import action, api, autostart, close_everything, set_autostart
+from video.library import background, details, report_gpu, tidy, watch_downloads
+from core.pluginhost import host
+from core.progress import progress
+from website.services import front, services, watchdog
+from core.settings import (
     APP_DIR,
     CONTROL_PORT,
     LOGIN_PORT,
@@ -30,21 +33,12 @@ from settings import (
     import_old_password,
     log,
 )
-from templates import control_page, publish
-from tray import MF_CHECKED, MF_GRAYED, Tray
-from updates import clean_environment, remove_old, swap, updates
-from web import (
-    WebActions,
-    accounts,
-    books,
-    jellyfins,
-    links,
-    look_for_intros,
-    sessions,
-    songs,
-)
+from core.templates import control_page, publish, start_page
+from core.tray import MF_CHECKED, MF_GRAYED, Tray
+from core.updates import clean_environment, remove_old, swap, tell_windows, updates
+from website.web import WebActions, accounts, links, look_for_intros, sessions
 
-# the titles pages/app.js gives the window
+# the titles pages/app/app.js gives the window
 OPEN, CLOSING = "Awoovie App", "Awoovie is closing"
 
 
@@ -76,8 +70,12 @@ class Handler(BaseHTTPRequestHandler):
                 "image/" + poster[2].replace("jpg", "jpeg"),
                 "private, max-age=86400",
             )
+        if self.path == "/progress":
+            return self._send(200, json.dumps(progress.overview()).encode())
         if self.path != "/":
             return self._send(404, b"{}")
+        if progress.phase == "starting":
+            return self._send(200, start_page().encode(), "text/html")
         self._send(200, control_page(remote=False).encode(), "text/html")
 
     def do_POST(self):
@@ -160,8 +158,23 @@ def shut_down():
 
 @action
 def quit(data):
-    close_everything()
-    threading.Timer(0.7, shut_down).start()
+    # the window follows it with /progress
+    if progress.close():
+        threading.Thread(target=close_app, daemon=True).start()
+
+
+def close_app():
+    window = find_window(OPEN) or find_window(CLOSING)
+    try:
+        close_everything()
+    finally:
+        progress.closed()
+        # time for the window to notice and say goodbye
+        if window and progress.seen.wait(3):
+            time.sleep(1.6)
+        else:
+            time.sleep(0.4)
+        shut_down()
 
 
 def restart(exe, fresh):
@@ -184,7 +197,7 @@ def restart(exe, fresh):
 
 def tell_updates(names):
     log("Updates are available: " + ", ".join(names))
-    tray.tell("Updates are available", ", ".join(names) + ". Install them in Settings.")
+    tray.tell("Updates are available", ", ".join(names) + ". Open the app to install them.")
 
 
 @action
@@ -241,6 +254,25 @@ def open_window():
     webbrowser.open(url)
 
 
+def quit_running():
+    # for the installer. True when no Awoovie is running anymore, also asks versions before this one
+    address, asked = f"http://127.0.0.1:{CONTROL_PORT}/", False
+    for _ in range(60):
+        try:
+            with urllib.request.urlopen(address, timeout=5) as response:
+                token = re.search(r'data-token="([^"]+)"', response.read().decode("utf-8", "replace"))
+            if token and not asked:
+                request = urllib.request.Request(address + "api/quit", b"{}", {"X-Token": token[1]})
+                urllib.request.urlopen(request, timeout=30).close()
+                asked = True
+        except OSError:
+            if asked:
+                time.sleep(2)  # its files are in use a little longer
+            return True
+        time.sleep(0.5)
+    return False
+
+
 def make_server(tries):
     for left in reversed(range(tries)):
         try:
@@ -254,12 +286,24 @@ def make_server(tries):
 if __name__ == "__main__":
     if "--check" in sys.argv:  # from the version before this one, see updates.py
         sys.exit(sys.argv[-1] != VERSION)
+    if "--quit" in sys.argv:
+        sys.exit(not quit_running())
     show, updated = "--no-window" not in sys.argv, "--updated" in sys.argv
     server = make_server(120 if updated else 1)
     if not server:  # already running
         if show:
             open_window()
         sys.exit()
+    # the window opens right away and shows how far the rest is
+    serving = threading.Thread(target=server.serve_forever, daemon=True)
+    serving.start()
+    if show:
+        open_window()
+    if os.name == "nt":
+        threading.Thread(target=watch_window, daemon=True).start()
+    progress.starting("Loading Plugins", 10)
+    host.load()
+    progress.starting("Preparing the Sign-In", 30)
     try:
         login_server = Server(
             ("127.0.0.1", LOGIN_PORT),
@@ -272,14 +316,21 @@ if __name__ == "__main__":
     import_old_password()
     if autostart():
         set_autostart(True)  # the exe may have moved
-    tray = Tray("Awoovie", RESOURCES / "icon.ico", open_window, tray_menu, log)
+    tray = Tray("Awoovie", RESOURCES / "shared" / "icon.ico", open_window, tray_menu, log)
     tray.start()
     updates.restart, updates.found = restart, tell_updates
     remove_old(PROGRAMS)
-    threading.Timer(20, remove_old, (APP_DIR,)).start()  # the old one may still be closing
+    cleaning = threading.Timer(20, remove_old, (APP_DIR,))  # the old one may still be closing
+    cleaning.daemon = True  # or quitting waits for it
+    cleaning.start()
     if updated:
         log(f"Awoovie was updated to {VERSION}", "done")
+        tell_windows()
+    progress.starting("Starting Plugins", 40)
+    host.start()
+    progress.starting("Preparing the Website", 55)
     publish()
+    progress.starting("Tidying Up", 65)
     tidy()
     threading.Thread(target=hosting.keep_current, daemon=True).start()
     threading.Thread(target=hosting.watch_online, daemon=True).start()
@@ -290,20 +341,16 @@ if __name__ == "__main__":
     threading.Thread(target=report_gpu, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     threading.Thread(target=updates.watch, daemon=True).start()
-    if os.name == "nt":
-        threading.Thread(target=watch_window, daemon=True).start()
-    jellyfins.start()
-    songs.start()
-    books.start()
-    if (config["start_servers"] or "--start-server" in sys.argv) and config["setup_done"]:
+    wanted = (config["start_servers"] or "--start-server" in sys.argv) and config["setup_done"]
+    if wanted and not progress.leaving():
         try:
             services.start()
         except Exception as error:
             log(f"Server not started: {error}", "error")
-    if show:
-        threading.Timer(0.5, open_window).start()
+    progress.ready()
     try:
-        server.serve_forever()
+        while serving.is_alive():
+            serving.join(1)
     finally:
         tray.stop()
         close_everything()

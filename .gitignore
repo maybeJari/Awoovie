@@ -8,6 +8,9 @@ cert.pem
 .env
 Website for Hosting.zip
 
+# plugins you added, the ones of the app are in src/plugins
+/plugins/
+
 # your own media
 /Media/
 /Movies/
@@ -28,6 +31,7 @@ Website for Hosting.zip
 *.spec
 /build/
 /dist/
+/.tools/
 
 # python and tools
 __pycache__/

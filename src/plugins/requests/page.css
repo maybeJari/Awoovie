@@ -1,0 +1,24 @@
+.wish > .art {
+  flex: 0 0 46px;
+  border-radius: 6px;
+}
+.wish > div:not(.art) {
+  flex: 1 1 180px;
+}
+.wishbar {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+.wishbar input {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .wish > div:not(.art) {
+    flex: 1 1 150px;
+  }
+  .wish button.primary {
+    flex: 0 1 auto;
+  }
+}

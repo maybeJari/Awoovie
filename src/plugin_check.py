@@ -1,0 +1,104 @@
+# Looks whether the plugins still fit the app, build.py runs it first. Plugins get updates of their own and
+# other people make them too, so what they use may not change. See core/plugin_api.py and docs/plugins.md
+import ast
+import re
+import sys
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parent
+API = "core.plugin_api"
+# what plugin_api.py has to keep, add new things here as well
+PROMISED = """
+DATA Offline Pass Plugin Redirect Reply Request SITE account_names app_key app_key_fits app_setting
+codec_name converts_live ffmpeg file_id file_link find_original has_hosting home_address hosted_link
+is_intro lang_code library_items mark_opened original_of own_link path_of plain playlist_of plays_directly
+poster_file posters probe read_json refresh_library resolution run server_address share_address shown
+stream_piece upload_soon video_link website_address write_json
+"""
+# the same for what page.js and app.js may use from the pages
+WEBSITE = """
+NATIVE_HLS TYPES aboutLine active addPlugin address ask cameFromHere can checkStatus closeSheet
+convertersOf copy copyButton draw el episode everything field fileUrl fillGrid filter gb go group grow
+heading home hosted isAdmin jelly jobOf load now offline open party placeKey play playable playerStop
+poster pretty progress route setStatus sharedLink showLoading showSheet shownTitle signIn stackForm stage
+status store sure tabShown tellPlugins thisPage titleMenu titles toast use video wake watch withLength
+"""
+APP = """
+addPage addPanel api askPlugin away el onAccounts onBadge pluginIcon say shareUrl showCount sure
+"""
+STRINGS = re.compile(r"//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"", re.S)
+TOP = re.compile(r"^(?:async )?(?:function|const|let|class) (\w+)", re.M)
+
+
+def names_in(folder):
+    # what the scripts of a page make for everyone
+    found = set()
+    for file in (*(SRC / "pages" / folder).glob("*.js"), *(SRC / "pages" / "shared").glob("*.js")):
+        code = file.read_text("utf-8")
+        found |= set(TOP.findall(code))
+        # let one = 1,
+        #   two = 2;
+        for more in re.findall(r"^(?:const|let) \w+[^;]*?,\n(?:  \S.*\n)+", code, re.M):
+            found |= set(re.findall(r"^  (\w+)(?: =|,|;)", more, re.M))
+        for line in re.findall(r"^let ([\w, ]+);", code, re.M):
+            found |= set(re.findall(r"\w+", line))
+    return found
+
+
+def used_by(file, known):
+    code = STRINGS.sub(" ", file.read_text("utf-8"))
+    own = set(re.findall(r"\b(?:function|const|let|class) (\w+)", code))
+    # not after a dot, and not as the name of something in an object
+    return {n for n in re.findall(r"(?<![\w.$])(\w+)\b(?!\s*:)", code) if n in known} - own
+
+
+def check_python(problems):
+    promised = set(PROMISED.split())
+    tree = ast.parse((SRC / "core" / "plugin_api.py").read_text("utf-8"))
+    listed = next(
+        {e.value for e in n.value.elts}
+        for n in tree.body
+        if isinstance(n, ast.Assign) and n.targets[0].id == "__all__"
+    )
+    made = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom):
+            made |= {a.asname or a.name for a in node.names}
+    problems += [f"plugin_api.py lost {n}, plugins need it" for n in sorted(promised - (listed & made))]
+    problems += [f"{n} is new in plugin_api.py, add it to plugin_check.py" for n in sorted(listed - promised)]
+    inside = {p.stem for p in SRC.glob("*.py")} | {p.name for p in SRC.iterdir() if p.is_dir()}
+    for file in sorted((SRC / "plugins").rglob("*.py")):
+        name = file.relative_to(SRC).as_posix()
+        for node in ast.walk(ast.parse(file.read_text("utf-8"))):
+            if isinstance(node, ast.Import):
+                wrong = [a.name for a in node.names if a.name.split(".")[0] in inside]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                wrong = [node.module] if node.module.split(".")[0] in inside and node.module != API else []
+                if node.module == API:
+                    wrong = [a.name for a in node.names if a.name not in promised]
+            else:
+                continue
+            problems += [f"{name} uses {w}, plugins may only use {API}" for w in wrong]
+
+
+def check_pages(problems):
+    for folder, script, promised in (("website", "page.js", WEBSITE), ("app", "app.js", APP)):
+        known, promised = names_in(folder), set(promised.split())
+        problems += [f"pages/{folder} lost {n}, plugins need it" for n in sorted(promised - known)]
+        for file in sorted((SRC / "plugins").glob("*/" + script)):
+            name = file.relative_to(SRC).as_posix()
+            extra = sorted(used_by(file, known) - promised)
+            problems += [f"{name} uses {n}, add it to plugin_check.py so it stays" for n in extra]
+
+
+def check():
+    problems = []
+    check_python(problems)
+    check_pages(problems)
+    return problems
+
+
+if __name__ == "__main__":
+    found = check()
+    print("\n".join(found) or "All plugins fit the app.")
+    sys.exit(bool(found))

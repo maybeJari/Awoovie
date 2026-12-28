@@ -1,0 +1,9 @@
+{
+  "id": "together",
+  "name": "Watch Together",
+  "version": "1.1.1",
+  "author": "Awoovie",
+  "description": "Watch parties that play, pause and skip at the same moment for everyone.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/main/src/plugins/together",
+  "app": "1.2.0"
+}

@@ -1,7 +1,7 @@
 <?php
 // making an account with an invite code, also while the media server is off
-require __DIR__ . '/auth.php';
-if (session()) {
+require __DIR__ . '/lib/auth.php';
+if (session() || !$site['signup']) {
     header('Location: ./');
     exit();
 }
