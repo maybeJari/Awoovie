@@ -62,6 +62,18 @@ class Party:
         self.files, self.stills, self.lost = {}, {}, set()
         self.seconds = 4
 
+    # ---- for when the app starts again, players ask for what was in their list
+
+    SAVED = ("room", "slots", "cuts", "files", "stills")
+
+    def saved(self):
+        with self.lock:
+            return {name: getattr(self, name) for name in self.SAVED}
+
+    def restore(self, saved):
+        for name in self.SAVED:
+            setattr(self, name, saved[name])
+
     # ---- the list of pieces
 
     def playlist(self):

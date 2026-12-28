@@ -16,8 +16,10 @@ from core.plugin_api import (
     original_of,
     own_link,
     playlist_of,
+    read_json,
     shown,
     stream_piece,
+    write_json,
 )
 
 from .party import NO_LOOK, Party, chosen, file_of, place_of, source_of
@@ -28,6 +30,7 @@ except ImportError:  # an app from before this
     languages_of = None
 
 IN_A_ROW = 12  # episodes in one link
+TOO_LATE = 600  # seconds after which the parties from before a restart are over
 PATIENCE, QUIET = 900, 45  # seconds a party waits for VRChat to open it, and to come back
 
 
@@ -101,11 +104,36 @@ class VRChat(Plugin):
     def start(self):
         self.parties, self.open, self.begun, self.looks = {}, set(), {}, {}
         shutil.rmtree(self.data / "stills", ignore_errors=True)
+        self._go_on()
         self.loop(self._look_after, 10, "Could not look after the watch parties in VRChat")
 
     def stop(self):
-        for room in list(self.begun):
-            self._end(room)
+        # Watch Together ends the ones that nobody goes on with
+        now, begun = time.monotonic(), dict(self.begun)
+        if self.open:
+            saved = {
+                "time": time.time(),
+                "open": list(self.open),
+                "looks": self.looks,
+                "begun": {i: {**b, "until": b["until"] - now} for i, b in begun.items()},
+                "parties": {code: party.saved() for code, party in list(self.parties.items())},
+            }
+            write_json(self.data / "parties.json", saved)
+
+    def _go_on(self):
+        # with the parties from before the app or this plugin started again
+        file = self.data / "parties.json"
+        saved = read_json(file, {})
+        file.unlink(missing_ok=True)
+        if not 0 <= time.time() - saved.get("time", 0) < TOO_LATE:
+            return
+        self.open = set(saved["open"])
+        self.looks = {i: tuple(look) for i, look in saved["looks"].items()}
+        now = time.monotonic()
+        self.begun = {i: {**b, "until": now + max(QUIET, b["until"])} for i, b in saved["begun"].items()}
+        for code, found in saved["parties"].items():
+            self.parties[code] = self._make_party(found["room"])
+            self.parties[code].restore(found)
 
     def opens_old_files(self):
         return self.setting("open_links")
@@ -208,10 +236,13 @@ class VRChat(Plugin):
             self.parties = {c: p for c, p in self.parties.items() if p.room in rooms}
             room = next((r for r in rooms if party_id(r) == wanted), None)
             if room:
-                find = lambda: self._shared().get(room)
-                look = lambda: self.looks.get(room, NO_LOOK)
-                self.parties.setdefault(wanted, Party(room, find, self.data / "stills", look))
+                self.parties.setdefault(wanted, self._make_party(room))
         return self.parties.get(wanted)
+
+    def _make_party(self, room):
+        find = lambda: self._shared().get(room)
+        look = lambda: self.looks.get(room, NO_LOOK)
+        return Party(room, find, self.data / "stills", look)
 
     # ---- parties that begin in VRChat
 
@@ -270,6 +301,8 @@ class VRChat(Plugin):
     def _stay(self, room):
         # for the others VRChat is one more person, who never has to load
         begun, rooms = self.begun[room], self._rooms_of(self.host.on("together"))
+        if not rooms:
+            return  # it is starting again, or off and then the time runs out
         try:
             state = rooms.wait(room, begun["viewer"], -1)
             if state["held"]:
@@ -286,6 +319,8 @@ class VRChat(Plugin):
                         rooms.ready(room, begun["viewer"], state["mark"])
         except (AttributeError, LookupError):
             self.begun.pop(room, None)  # it has ended
+        except ConnectionError:
+            pass  # Watch Together is starting again
 
     def _look_after(self):
         for room, begun in list(self.begun.items()):

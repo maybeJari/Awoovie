@@ -5,6 +5,8 @@ let room = null,
 // VRChat Playback starts parties too and reads the same choice
 const wantsPrivate = () => store.get('party-private') === '1';
 
+// how long a restart of the server may take
+const PATIENT = 180000;
 const partyMark = () => ({ viewer: thisPage });
 async function askRoom(path, data = {}) {
   const r = await ask(`web/plugin/${pluginId}/${path}`, {
@@ -71,7 +73,8 @@ function leaveRoom(ended) {
   drawParty();
 }
 async function listenToRoom(mine) {
-  let failed = 0;
+  let failed = 0,
+    since = 0;
   while (room === mine) {
     const query = new URLSearchParams({ ...partyMark(), have: mine.mark });
     const r = await ask(`web/plugin/${pluginId}/${mine.id}?${query}`, { cache: 'no-store' }).catch(() => ({}));
@@ -79,10 +82,15 @@ async function listenToRoom(mine) {
     if (r.ok) {
       failed = 0;
       applyRoom(await r.json());
-    } else if (r.status === 404 || ++failed > 10) {
-      toast(r.status === 404 ? 'This watch party has ended' : 'Lost the connection to the watch party');
+      continue;
+    }
+    if (!failed++) since = performance.now();
+    const ended = r.status === 404 && failed > 1;
+    if (ended || performance.now() - since > PATIENT) {
+      toast(ended ? 'This watch party has ended' : 'Lost the connection to the watch party');
       return leaveRoom(true);
-    } else await new Promise((done) => setTimeout(done, 1500));
+    }
+    await new Promise((done) => setTimeout(done, 1500));
   }
 }
 function applyRoom(state) {

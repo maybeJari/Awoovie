@@ -16,6 +16,7 @@ class LiveStream {
     video.src = this.link;
   }
   async get(address) {
+    const since = performance.now();
     for (let tries = 0; ; tries++) {
       this.request = new AbortController();
       const r = await fetch(address, { signal: this.request.signal }).catch((e) => ({ error: e }));
@@ -23,8 +24,10 @@ class LiveStream {
       if (r.status === 404) return null;
       if (this.stopped || r.error?.name === 'AbortError') throw r.error || new Error();
       if (r.status === 503) this.busy = true;
-      if (tries === 4 || r.status === 503 || r.status === 500) throw new Error();
-      await new Promise((done) => setTimeout(done, 1000 * (tries + 1)));
+      if (r.status === 503 || r.status === 500) throw new Error();
+      // the host can be starting again, that takes longer than a bad connection
+      if (this.patient ? performance.now() - since > 180000 : tries === 4) throw new Error();
+      await new Promise((done) => setTimeout(done, this.patient ? 2000 : 1000 * (tries + 1)));
     }
   }
   async change(action) {
@@ -129,6 +132,8 @@ async function convertLive(at, tried = 0) {
   try {
     const source = await (who === 'host' ? fromHost(mine.file) : askPlugins('stream', mine.file, who));
     if (now !== mine) return;
+    // nobody else can go on with it
+    source.patient = who === 'host' && !convertersOf(mine.file)[tried + 1];
     video.onloadedmetadata = () => {
       if (at) video.currentTime = at;
     };
@@ -425,15 +430,19 @@ $('autoplay').onchange = () => {
   store.set('autoplay', $('autoplay').checked ? 'yes' : 'no');
   if (!$('autoplay').checked) hideUpNext();
 };
-let retries = 0;
+let retries = 0,
+  lostAt = 0;
 video.onplaying = () => {
   retries = 0;
 };
 video.onerror = () => {
   if (!now) return;
-  if (video.error?.code === MediaError.MEDIA_ERR_NETWORK && retries < 5) {
+  // after a lost connection the browser can also say that it can't play it
+  const lost = video.error?.code === MediaError.MEDIA_ERR_NETWORK || retries > 0;
+  if (lost && retries < 8) {
     const mine = now,
-      at = video.currentTime;
+      at = retries ? video.currentTime || lostAt : video.currentTime;
+    lostAt = at;
     retries++;
     setTimeout(() => {
       if (now !== mine) return;

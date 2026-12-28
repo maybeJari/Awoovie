@@ -385,6 +385,8 @@ class Entry:
 class Host:
     def __init__(self):
         self.entries, self.lock = {}, threading.RLock()
+        self.settled = threading.Event()  # not set while all of them start again
+        self.settled.set()
         self.strange = []  # folders that could not be used
         self.known = lambda user: False  # whether there is such an account, web.py gives the real one
 
@@ -529,14 +531,28 @@ class Host:
             for entry in self.entries.values():
                 if entry.on:
                     self.start_one(entry)
+        self.settled.set()
+
+    def stop(self):
+        # visitors wait from here, see wait()
+        with self.lock:
+            self.settled.clear()
+            for entry in self.entries.values():
+                self.stop_one(entry)
 
     def reload(self):
         # reads the folders again, with everything that changed in them
         with self.lock:
-            for entry in self.entries.values():
-                self.stop_one(entry)
-            self.load()
-            self.start()
+            try:
+                self.stop()
+                self.load()
+                self.start()
+            finally:
+                self.settled.set()
+
+    def wait(self):
+        # a request that comes in while the plugins start again is only a bit slower
+        self.settled.wait(60)
 
     def start_one(self, entry):
         if entry.started or not entry.plugin:

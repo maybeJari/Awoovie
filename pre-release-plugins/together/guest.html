@@ -234,6 +234,7 @@
 
       // ---- the video
 
+      const PATIENT = 180000; // how long a restart of the server may take
       // an original that the server converts piece by piece
       class Live {
         constructor(folder) {
@@ -249,14 +250,17 @@
           video.src = this.link;
         }
         async get(name) {
+          const since = performance.now();
           for (let tries = 0; ; tries++) {
             this.request = new AbortController();
             const { signal } = this.request;
             const r = await fetch(this.folder + name, { signal }).catch((e) => ({ error: e }));
             if (r.ok) return r;
             if (this.stopped || r.error?.name === 'AbortError') throw r.error || new Error();
-            if (tries === 5) throw Object.assign(new Error(), { busy: r.status === 503 });
-            await new Promise((done) => setTimeout(done, 1000 * (tries + 1)));
+            const away = r.error || r.status > 503,
+              late = performance.now() - since > PATIENT;
+            if (away ? late : tries >= 5) throw Object.assign(new Error(), { busy: r.status === 503 });
+            await new Promise((done) => setTimeout(done, away ? 2000 : 1000 * (tries + 1)));
           }
         }
         async change(action) {
@@ -428,16 +432,20 @@
       for (const name of ['canplay', 'seeked', 'loadedmetadata']) video.addEventListener(name, follow);
 
       async function listen(mine) {
-        for (let lost = 0; room === mine; ) {
+        for (let lost = 0, since = 0; room === mine; ) {
           const query = new URLSearchParams({ viewer, have: mine.mark });
           const r = await fetch(`${base}/news?${query}`, { cache: 'no-store' }).catch(() => ({}));
           if (room !== mine) return;
           if (r.ok) {
             lost = 0;
             apply(await r.json());
-          } else if (r.status === 404) return over('This watch party has ended.');
-          else if (++lost > 10) return over('Lost the connection to the watch party.');
-          else await new Promise((done) => setTimeout(done, 1500));
+            continue;
+          }
+          // the server can be starting again
+          if (!lost++) since = performance.now();
+          else if (r.status === 404) return over('This watch party has ended.');
+          if (performance.now() - since > PATIENT) return over('Lost the connection to the watch party.');
+          await new Promise((done) => setTimeout(done, 1500));
         }
       }
       // what someone did here, for everyone

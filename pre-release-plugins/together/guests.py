@@ -25,6 +25,8 @@ from core.plugin_api import (
     video_link,
 )
 
+from .rooms import Restarting
+
 LINK = re.compile(r"/party/([0-9a-f]{10})/([\w-]{20,40})(?:/(.*))?")
 PIECE = re.compile(r"live/([0-9a-f]{16})/([0-9a-f]{16})/((?:init|\d{1,5})\.(?:m4s|ts)|index\.m3u8)")
 TEXT = "text/plain; charset=utf-8"
@@ -98,6 +100,8 @@ class Guests:
             return self._do(m[1], m[3], request)
         except ValueError:
             return Reply(b"Bad request", status=400)
+        except Restarting:
+            return Reply(status=503)
 
     def _do(self, room, do, request):
         sent = request.query

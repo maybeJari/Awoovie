@@ -60,6 +60,13 @@ def plugin_routes():
     return text
 
 
+def to_app():
+    # while the app starts again, requests wait here instead of failing
+    return f"""127.0.0.1:{LOGIN_PORT} {{
+            lb_try_duration 60s
+            lb_try_interval 250ms"""
+
+
 def caddyfile():
     types = " ".join(
         "*" + e.strip().lower() for e in config["extensions"].split(",") if re.fullmatch(r"\s*\.\w+\s*", e)
@@ -118,7 +125,7 @@ http://:{int(config['port'])} {{
         @srt path *.srt
         header @srt Content-Type "text/plain; charset=utf-8"
         # tells the app which videos are being watched
-        forward_auth @media 127.0.0.1:{LOGIN_PORT} {{
+        forward_auth @media {to_app()}
             uri /auth/opened
         }}
         # the folder of a file is not part of its link
@@ -129,10 +136,11 @@ http://:{int(config['port'])} {{
         }}
 
         @login path /login /login/ticket /login/signup /signup /logout /stream/* {outside} {" ".join(PUBLIC_FILES)}
-        reverse_proxy @login 127.0.0.1:{LOGIN_PORT}
+        reverse_proxy @login {to_app()}
+        }}
 
         # everything else needs a login
-        forward_auth 127.0.0.1:{LOGIN_PORT} {{
+        forward_auth {to_app()}
             uri /auth/check
         }}
         encode gzip
@@ -140,7 +148,8 @@ http://:{int(config['port'])} {{
         header /posters/* Cache-Control "private, max-age=2592000"
         header /covers/* Cache-Control "private, max-age=86400"
         @app path /web/* /admin /admin/*
-        reverse_proxy @app 127.0.0.1:{LOGIN_PORT}
+        reverse_proxy @app {to_app()}
+        }}
         handle_path /original/* {{
             route {{
                 @video path {types or '*.mkv'}
@@ -168,7 +177,46 @@ http://:{VERIFY_PORT} {{
 """
 
 
+class Kept:
+    # a program that the app before this one started, with what subprocess can do
+    def __init__(self, pid, exe):
+        import ctypes
+        from ctypes import wintypes
+
+        self.pid, self.api = pid, ctypes.WinDLL("kernel32", use_last_error=True)
+        self.api.OpenProcess.restype = wintypes.HANDLE
+        self.api.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        self.api.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        self.api.QueryFullProcessImageNameW.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.LPWSTR,
+            wintypes.LPDWORD,
+        ]
+        # may ask, stop and wait for it
+        self.handle = self.api.OpenProcess(0x1000 | 0x0001 | 0x100000, False, pid)
+        name, size = ctypes.create_unicode_buffer(1000), wintypes.DWORD(1000)
+        known = self.handle and self.api.QueryFullProcessImageNameW(self.handle, 0, name, ctypes.byref(size))
+        # its number could be of another program by now
+        if not known or not os.path.samefile(name.value, exe) or self.poll() is not None:
+            raise OSError("It does not run anymore")
+
+    def poll(self):
+        return None if self.api.WaitForSingleObject(self.handle, 0) == 0x102 else 0
+
+    def wait(self, seconds):
+        if self.api.WaitForSingleObject(self.handle, int(seconds * 1000)) == 0x102:
+            raise subprocess.TimeoutExpired("", seconds)
+
+    def terminate(self):
+        self.api.TerminateProcess(self.handle, 1)
+
+    kill = terminate
+
+
 class Services:
+    HANDED = DATA / "handover.json"
+
     def __init__(self):
         self.processes = {}
         self.error = ""
@@ -215,33 +263,98 @@ class Services:
     def _start(self):
         with self.lock:
             self.stop()
-            if not config["password_hash"]:
-                raise RuntimeError("Set a web password in Settings before starting the server")
-            if int(config["port"]) in (CONTROL_PORT, LOGIN_PORT, VERIFY_PORT):
-                raise RuntimeError(f"Local port {config['port']} is used by the app itself. Choose another.")
-            needed = {"off": (), "quick": ("cloudflared",), "named": ("cloudflared", "tunnel_config")}
-            for key in ("caddy", *needed[config["tunnel_mode"]]):
-                if not Path(config[key]).is_file():
-                    raise RuntimeError(f"File not found: {config[key]}")
+            kept = self._take_over()
+            try:
+                self._check()
+            except RuntimeError:
+                self._end(kept)
+                raise
             if os.name == "nt":
-                for exe in ("caddy.exe", "cloudflared.exe"):
-                    media.run(["taskkill", "/f", "/im", exe])
+                for name, exe in (("caddy", "caddy.exe"), ("tunnel", "cloudflared.exe")):
+                    other = ["/fi", f"PID ne {kept[name].pid}"] if name in kept else []
+                    media.run(["taskkill", "/f", "/im", exe, *other])
             Path(config["media_dir"]).mkdir(parents=True, exist_ok=True)
             progress.starting("Starting the Web Server", 75)
-            generated = DATA / "Caddyfile"
-            generated.write_text(caddyfile(), "utf-8")
-            self._launch(
-                "caddy", [config["caddy"], "run", "--config", str(generated), "--adapter", "caddyfile"], DATA
-            )
-            time.sleep(2)
-            if self.processes["caddy"].poll() is not None:
-                raise RuntimeError("Caddy did not start. See the log.")
-            self.address = ""
-            if config["tunnel_mode"] != "off":
-                progress.starting("Opening the Tunnel", 95)
-            self._open_tunnel()
+            if "caddy" in kept:
+                self.processes["caddy"] = kept["caddy"]
+            else:
+                self._run_caddy()
+            if "tunnel" in kept:
+                self.processes["tunnel"] = kept["tunnel"]
+            else:
+                self.address = ""
+                if config["tunnel_mode"] != "off":
+                    progress.starting("Opening the Tunnel", 95)
+                self._open_tunnel()
             self.wanted = True
-            log("Server started", "done")
+            log("Server started", "done", "It kept running while the app started again" if kept else "")
+
+    def _check(self):
+        if not config["password_hash"]:
+            raise RuntimeError("Set a web password in Settings before starting the server")
+        if int(config["port"]) in (CONTROL_PORT, LOGIN_PORT, VERIFY_PORT):
+            raise RuntimeError(f"Local port {config['port']} is used by the app itself. Choose another.")
+        needed = {"off": (), "quick": ("cloudflared",), "named": ("cloudflared", "tunnel_config")}
+        for key in ("caddy", *needed[config["tunnel_mode"]]):
+            if not Path(config[key]).is_file():
+                raise RuntimeError(f"File not found: {config[key]}")
+
+    def _run_caddy(self):
+        generated = DATA / "Caddyfile"
+        generated.write_text(caddyfile(), "utf-8")
+        self._launch(
+            "caddy", [config["caddy"], "run", "--config", str(generated), "--adapter", "caddyfile"], DATA
+        )
+        time.sleep(2)
+        if self.processes["caddy"].poll() is not None:
+            raise RuntimeError("Caddy did not start. See the log.")
+
+    def renew(self):
+        # only the web server has to know what changed. The tunnel stays, a new one takes much longer
+        with self.lock:
+            if not self.wanted or not self.healthy():
+                return self.start()
+            self._end({"caddy": self.processes["caddy"]})
+            self._run_caddy()
+
+    @staticmethod
+    def _tunnel_settings():
+        keys = ("tunnel_mode", "cloudflared", "tunnel_config", "tunnel_name", "port")
+        return {key: config[key] for key in keys}
+
+    def hand_over(self):
+        # the app starts again right away and goes on with these
+        with self.lock:
+            if os.name != "nt" or not self.wanted or not self.healthy():
+                return self.stop()
+            about = {
+                "time": time.time(),
+                "programs": {name: process.pid for name, process in self.processes.items()},
+                "caddy": config["caddy"],
+                "tunnel": self._tunnel_settings(),
+                "address": self.address,
+            }
+            media.write_json(self.HANDED, about)
+            self.wanted, self.processes = False, {}
+
+    def _take_over(self):
+        # the programs that still run from before and fit the settings
+        about, kept = media.read_json(self.HANDED, {}), {}
+        self.HANDED.unlink(missing_ok=True)
+        if not 0 <= time.time() - about.get("time", 0) < 600:
+            return kept
+        fits = {
+            "caddy": about["caddy"] == config["caddy"] and not self.changed(),
+            "tunnel": about["tunnel"] == self._tunnel_settings(),
+        }
+        for name, exe in (("caddy", config["caddy"]), ("tunnel", config["cloudflared"])):
+            try:
+                if name in about["programs"] and fits[name]:
+                    kept[name] = Kept(about["programs"][name], exe)
+            except OSError:
+                pass  # it stopped, so it is started again
+        self.address = about["address"] if "tunnel" in kept else ""
+        return kept
 
     def healthy(self):
         # nothing runs at all after a start that failed
@@ -297,25 +410,33 @@ class Services:
 
     def outdated(self):
         # whether something changed that the running web server does not know about
+        return self.wanted and self.changed()
+
+    @staticmethod
+    def changed():
         try:
-            return self.wanted and (DATA / "Caddyfile").read_text("utf-8") != caddyfile()
+            return (DATA / "Caddyfile").read_text("utf-8") != caddyfile()
         except OSError:
-            return self.wanted
+            return True
 
     def stop(self):
         with self.lock:
             self.wanted = False
             self.address = ""
-            for name, process in self.processes.items():
-                if name == "tunnel":
-                    progress.closing("Closing the Tunnel", 75)
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
+            self._end(self.processes)
             self.processes = {}
+
+    @staticmethod
+    def _end(processes):
+        for name, process in processes.items():
+            if name == "tunnel":
+                progress.closing("Closing the Tunnel", 75)
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
 
 
 services = Services()

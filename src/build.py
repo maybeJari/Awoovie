@@ -21,7 +21,9 @@ NAME, OLD_NAMES = "Awoovie", ("Pawcorn", "MediaServer")
 EXE, SETUP = f"{NAME}.exe", f"{NAME}-Setup.exe"
 # to use a newer one, change all three. The checksum is on its release page on GitHub
 INNO = "6.7.3"
-INNO_URL = f"https://github.com/jrsoftware/issrc/releases/download/is-{INNO.replace('.', '_')}/innosetup-{INNO}.exe"
+INNO_URL = (
+    f"https://github.com/jrsoftware/issrc/releases/download/is-{INNO.replace('.', '_')}/innosetup-{INNO}.exe"
+)
 INNO_SHA256 = "9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732"
 SERVER_FILES = ("caddy.exe", "cloudflared.exe", "config.yml", "Caddyfile")
 OLD_FILES = (
@@ -42,7 +44,7 @@ OLD_FILES = (
 )
 
 
-def ask_app(action=None):
+def ask_app(action=None, data=None):
     try:
         with urllib.request.urlopen(APP_URL, timeout=5) as response:
             page = response.read().decode("utf-8")
@@ -50,7 +52,9 @@ def ask_app(action=None):
         if not token:
             return None
         headers = {"X-Token": token[1] or token[2]}
-        request = urllib.request.Request(f"{APP_URL}api/{action or 'status'}", b"{}", headers)
+        request = urllib.request.Request(
+            f"{APP_URL}api/{action or 'status'}", json.dumps(data or {}).encode(), headers
+        )
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.loads(response.read())
     except (OSError, ValueError):
@@ -70,16 +74,24 @@ def confirm_close(status):
         sys.exit("Nothing was changed.")
 
 
-def close_app():
+def stop_server():
+    if os.name == "nt":
+        for exe in ("caddy.exe", "cloudflared.exe"):
+            subprocess.run(["taskkill", "/f", "/im", exe], capture_output=True, check=False)
+
+
+def close_app(keep):
+    # the web server stays when the new one starts it, so whoever is watching only has to wait a moment
     print(f"Closing {NAME}...")
-    ask_app("quit")
+    ask_app("quit", {"keep": keep})
     for _ in range(40):
         if not ask_app():
             return
         time.sleep(0.5)
     if os.name == "nt":
-        for exe in (EXE, *[f"{old}.exe" for old in OLD_NAMES], "caddy.exe", "cloudflared.exe"):
+        for exe in (EXE, *[f"{old}.exe" for old in OLD_NAMES]):
             subprocess.run(["taskkill", "/f", "/im", exe], capture_output=True, check=False)
+        stop_server()
         time.sleep(1)
 
 
@@ -244,9 +256,15 @@ def main():
         setup = try_setup(exe, work)
         # close it as late as possible so the website is only offline for a moment
         running = ask_app()
+        serving = bool(running) and running["services"].get("caddy") == "running"
         if running:
-            close_app()
-        install(exe)
+            close_app(serving)
+        try:
+            install(exe)
+        except BaseException:
+            if serving:
+                stop_server()  # nothing is behind it
+            raise
     tidy()
     try:
         refresh_icons()
@@ -255,7 +273,7 @@ def main():
     if running:
         print(f"\nDone. Starting {NAME} again.")
         command = [str(ROOT / EXE)]
-        if running["services"].get("caddy") == "running":
+        if serving:
             command.append("--start-server")
         quiet = subprocess.DEVNULL
         subprocess.Popen(command, cwd=ROOT, stdin=quiet, stdout=quiet, stderr=quiet)

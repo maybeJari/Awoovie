@@ -597,6 +597,7 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
             self._answer(found)
 
         def do_GET(self):
+            host.wait()
             path = self.path.split("?")[0]
             if path.startswith("/stream/"):
                 return self._stream(path)
@@ -693,6 +694,7 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
             if not length.isdigit() or int(length) > limit:
                 return self._reply(413)
             body = self.rfile.read(int(length))
+            host.wait()
             if self.path.startswith("/admin/api/"):
                 return self._admin_action(body)
             path = self.path.split("?")[0]

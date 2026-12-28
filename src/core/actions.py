@@ -497,7 +497,7 @@ def plugins_changed():
     changed.set()
     lookup.set()
     if services.outdated():
-        services.start()
+        services.renew()
 
 
 @action
@@ -737,13 +737,18 @@ def for_hosting():
 hosting.make_change, hosting.control = make_change, for_hosting
 
 
-def close_everything():
+def close_everything(keep=False):
+    # keep is for when it starts again right away: the web server stays and lets visitors wait
     progress.closing("Stopping Videos", 10)
+    host.stop()
     streams.close_all()
     progress.closing("Stopping Conversions", 30)
     converter.cancel_all()
     progress.closing("Stopping the Website", 50)
-    services.stop()
+    if keep:
+        services.hand_over()
+    else:
+        services.stop()
 
 
 def api(name, data):

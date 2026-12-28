@@ -240,6 +240,13 @@ its link. Turn on "Private Watch Party" in the same window before you start one,
 the page of a movie or series. Then only you see it on the front page, and others can only join with the invite
 link. Make Private and Make Public on the front page change it while it runs.
 
+## When the app starts again
+
+Running build.bat, installing an update or pressing Load Plugins Again does not stop what people watch. The web
+server and the tunnel keep running and let everyone wait until the app is back, and players go on with what they
+loaded, about 30 seconds. When it takes longer the video waits and then goes on by itself. Watch parties go on
+too, if the app is back within 10 minutes. Quitting the app or stopping the server yourself still stops the videos.
+
 ## Requests
 
 The plus button on the web page asks for a movie or series. Approve or decline it on

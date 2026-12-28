@@ -161,13 +161,13 @@ def shut_down():
 def quit(data):
     # the window follows it with /progress
     if progress.close():
-        threading.Thread(target=close_app, daemon=True).start()
+        threading.Thread(target=close_app, args=(data.get("keep") is True,), daemon=True).start()
 
 
-def close_app():
+def close_app(keep):
     window = find_window(OPEN) or find_window(CLOSING)
     try:
-        close_everything()
+        close_everything(keep)
     finally:
         progress.closed()
         # time for the window to notice and say goodbye
@@ -181,10 +181,11 @@ def close_app():
 def restart(exe, fresh):
     # the new version waits until this one has closed, the window opens the page again by itself
     running = services.wanted
-    close_everything()
+    close_everything(keep=running)
     try:
         swap(fresh, exe)
     except OSError:
+        host.start()
         if running:
             services.start()
         raise
@@ -349,7 +350,12 @@ if __name__ == "__main__":
         threading.Thread(target=watch_window, daemon=True).start()
     progress.starting("Loading Plugins", 10)
     host.load()
-    progress.starting("Preparing the Sign-In", 30)
+    find_server_files()
+    import_old_password()
+    progress.starting("Starting Plugins", 25)
+    host.start()
+    # only now, the web server lets visitors wait until this answers
+    progress.starting("Preparing the Sign-In", 45)
     try:
         login_server = Server(
             ("127.0.0.1", LOGIN_PORT),
@@ -358,8 +364,6 @@ if __name__ == "__main__":
         threading.Thread(target=login_server.serve_forever, daemon=True).start()
     except OSError as error:
         log(f"The sign-in page could not start on port {LOGIN_PORT}", "error", error)
-    find_server_files()
-    import_old_password()
     if autostart():
         set_autostart(True)  # the exe may have moved
     tray = Tray("Awoovie", RESOURCES / "shared" / "icon.ico", open_window, tray_menu, log)
@@ -372,8 +376,6 @@ if __name__ == "__main__":
     if updated:
         log(f"Awoovie was updated to {VERSION}", "done")
         tell_windows()
-    progress.starting("Starting Plugins", 40)
-    host.start()
     progress.starting("Preparing the Website", 55)
     publish()
     progress.starting("Tidying Up", 65)

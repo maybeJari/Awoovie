@@ -9,6 +9,7 @@ PATIENCE = 12  # how long the others wait for a slow one
 MOST = 100  # rooms at the same time
 GUESTS = 20  # people without an account in one room
 ALONE = 120  # how long those can go on when everyone with an account has left
+LOADED = 25  # how many seconds a page can go on by itself while the app is away
 
 
 def clock(seconds):
@@ -17,10 +18,44 @@ def clock(seconds):
     return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
 
 
+class Restarting(ConnectionError):
+    # the app or the plugin starts again, the page has to ask again in a moment
+    pass
+
+
 class Rooms:
-    # people who watch the same video at the same time. Nothing is saved, a room ends when it is empty.
+    # people who watch the same video at the same time. A room ends when it is empty, and is only
+    # saved for the moment that the app or this plugin starts again.
     def __init__(self, log):
         self.rooms, self.changed, self.log = {}, threading.Condition(), log
+        self.closed = False
+
+    def close(self):
+        # what restore() needs to go on with them
+        with self.changed:
+            self.closed = True
+            self.changed.notify_all()
+            return [
+                {**r, "at": self._place(r), "held": bool(r["held"]), "loading": []}
+                for r in self.rooms.values()
+            ]
+
+    def restore(self, saved, away):
+        now = time.monotonic()
+        with self.changed:
+            for room in saved:
+                room.update(since=now, loading=set(), alone=0)
+                for person in room["people"].values():
+                    person["seen"] = now
+                if room["playing"]:
+                    held = room["held"] or away > LOADED
+                    room["at"] += 0 if room["held"] else min(away, LOADED)
+                    if held:
+                        # their video stopped, so they wait for each other
+                        room["mark"] += 1
+                        room.update(note="", by="")
+                    self._set(room, room["at"], True, wait=held)
+                self.rooms[room["id"]] = room
 
     def start(self, user, viewer, file, at, playing, private=False):
         room = {
@@ -41,6 +76,7 @@ class Rooms:
             "by": viewer,
         }
         with self.changed:
+            self._check()
             self._clean()
             if len(self.rooms) >= MOST:
                 raise ValueError("There are too many watch parties right now")
@@ -101,7 +137,12 @@ class Rooms:
             elif time.monotonic() - room["alone"] > ALONE and self.rooms.pop(room["id"], None):
                 self.changed.notify_all()
 
+    def _check(self):
+        if self.closed:
+            raise Restarting("The server is starting again. Try again in a moment.")
+
     def _find(self, wanted):
+        self._check()
         if wanted not in self.rooms:
             raise LookupError("This watch party has ended")
         return self.rooms[wanted]
@@ -164,6 +205,7 @@ class Rooms:
 
     def leave(self, wanted, viewer):
         with self.changed:
+            self._check()
             if wanted in self.rooms:
                 self._leave(self.rooms[wanted], viewer)
 

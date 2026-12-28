@@ -1,7 +1,21 @@
-from core.plugin_api import Plugin, home_address, library_items, shown, website_address
+import time
+
+from core.plugin_api import (
+    Plugin,
+    Reply,
+    home_address,
+    library_items,
+    read_json,
+    shown,
+    website_address,
+    write_json,
+)
 
 from .guests import Guests, item_at, place_of
-from .rooms import Rooms
+from .rooms import Restarting, Rooms
+
+TOO_LATE = 600  # seconds after which the parties from before a restart are over
+SETTLE = 60  # other plugins may need this long before their videos are there again
 
 
 class Together(Plugin):
@@ -9,10 +23,23 @@ class Together(Plugin):
     outside = ("/party/",)  # for people without an account, only while the owner allows that
 
     def setup(self):
-        self.rooms = Rooms(self.log)
+        self.rooms, self.settled = Rooms(self.log), 0
+
+    def start(self):
+        # goes on with the parties from before the app or this plugin started again
+        file = self.data / "parties.json"
+        saved = read_json(file, {})
+        file.unlink(missing_ok=True)
+        away = time.time() - saved.get("time", 0)
+        if 0 <= away < TOO_LATE and saved["rooms"]:
+            self.rooms.restore(saved["rooms"], away)
+            self.settled = time.monotonic() + SETTLE
 
     def stop(self):
-        self.rooms = Rooms(self.log)
+        before, self.rooms = self.rooms, Rooms(self.log)
+        saved = before.close()
+        if saved:
+            write_json(self.data / "parties.json", {"time": time.time(), "rooms": saved})
 
     def settings_changed(self):
         if not self.setting("guests"):
@@ -69,6 +96,12 @@ class Together(Plugin):
         return found
 
     def web(self, request):
+        try:
+            return self._web(request)
+        except Restarting:
+            return Reply(status=503)
+
+    def _web(self, request):
         rooms, user = self.rooms, request.user
         wanted, _, do = request.path.partition("/")
         data = request.query if request.body is None else request.body
@@ -90,6 +123,8 @@ class Together(Plugin):
             rooms.leave(wanted, viewer)
             return {}
         if not self._title(rooms.file(wanted), user):
+            if time.monotonic() < self.settled:
+                raise Restarting("Not everything is there yet")
             raise LookupError("This video is not shared with you")
         if do == "join":
             state = rooms.join(wanted, user, viewer)
