@@ -5,6 +5,17 @@ Plugins that are not part of the stable version of Awoovie yet. The app reads th
 
 > These plugins are not confirmed to work with the stable version. They may become part of it in the future.
 
+## What is here now
+
+**VRChat Playback 1.3.0-pre_release** also works with Watch Together. Start a watch party, press the button for it
+in the player and choose "Copy VRChat Link for This Party". That link shows what the party is showing, also when
+someone pauses, skips or picks another video.
+
+- It is a live stream: everything arrives 10 to 15 seconds later, and a pause is a picture with a pause sign.
+- It needs an AVPro player and "Convert Originals While They Play" in the settings of Online Converter.
+- The link works as long as someone is in the party on the website. For the next party, copy a new one.
+- Videos from a Jellyfin and External are not shown.
+
 ## Adding one
 
 1. Put the plugin in a folder here with the same name as its `id`, for example `guestbook`.
@@ -21,9 +32,16 @@ For an update, use the next `version` in its `plugin.json` and push again.
 
 ## Trying a new version of a plugin that comes with Awoovie
 
-Those stay in `src/plugins`. Change the plugin on the `pre-release` branch only, and give it the version it is
-going to have with `-pre_release` after it. From `1.1.2` that is `1.1.3-pre_release`. People who turned on "Use
-Pre-Release Version" for it get that one. Before you merge it into `main`, make it `1.1.3`. Then everyone gets it.
+Copy its folder from `src/plugins` to here and change that copy, the stable one stays as it is. In its
+`plugin.json`:
+
+- Set `github` to its folder here, like above.
+- Set `version` to the one it is going to have with `-pre_release` after it. From `1.2.0` that is
+  `1.3.0-pre_release`.
+
+Don't add it to `plugins.json`, that is only for new plugins. People get it when they turn on "Use Pre-Release
+Version" in its settings. When it is finished, put the changed files back in `src/plugins`, with the old `github`
+and the `version` without `-pre_release`, and delete the folder here.
 
 ## Making one part of the stable version
 

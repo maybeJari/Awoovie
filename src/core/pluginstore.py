@@ -31,7 +31,8 @@ from video import media
 
 # far more than a plugin needs, but the zip of its repository can have other things in it
 MOST_BYTES, MOST_FILES = 200_000_000, 3000
-# plugins that are not part of the stable version yet, and the file with the names of their folders
+# plugins that are not part of the stable version yet, and the file with the names of the new ones. The others
+# are pre-release versions of what comes with the app
 EARLY = f"https://github.com/maybeJari/Awoovie/tree/{EARLY_BRANCH}/pre-release-plugins"
 EARLY_LIST = "plugins.json"
 CHECK_AGE = 3600  # restarting the app is no reason to ask for every plugin again
@@ -54,12 +55,10 @@ def is_early(link):
 
 def sources(entry, early):
     # the links its updates come from. One of the app has a stable and maybe a pre-release version.
-    link = entry.about["github"]
     if not entry.bundled:
-        return [link]
-    owner, repo, _, folder = github(link)
-    branches = ["main", EARLY_BRANCH] if early else ["main"]
-    return [f"https://github.com/{owner}/{repo}/tree/{branch}/{folder}" for branch in branches]
+        return [entry.about["github"]]
+    stable = f"https://github.com/maybeJari/Awoovie/tree/main/src/plugins/{entry.own_id}"
+    return [stable, f"{EARLY}/{entry.own_id}"] if early else [stable]
 
 
 def is_newer(about, entry, early):
