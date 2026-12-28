@@ -49,11 +49,17 @@ function button(f) {
 }
 // a switch in the window of Watch Together. It sends the party to VRChat with one link, also when someone
 // pauses, skips or picks another video
-let shared = { parties: false, open: [] };
+let shared = { parties: false, open: [], listed: [], fits: [] };
 const partyBox = el('div', { className: 'vrparty' });
 const partyOn = () => !!party.room && shared.open.includes(party.room.id);
-async function shareParty(on) {
-  const { id } = party.room;
+// the titles that start a party for VRChat when someone plays them, and the video that did it already
+const planned = new Set();
+let begun = null,
+  waiting = false;
+// says whether it worked, some browsers only allow this right after a click
+const copies = (text) =>
+  Promise.resolve(navigator.clipboard?.writeText(text).then(() => true)).then(Boolean, () => false);
+async function shareParty(on, byItself, id = party.room.id) {
   const r = await ask(`web/plugin/${pluginId}/party`, {
     method: 'POST',
     headers: { 'X-Media': '1' },
@@ -63,16 +69,24 @@ async function shareParty(on) {
   if (!r.ok) throw new Error(out.error || 'That did not work. Try again.');
   shared.open = shared.open.filter((other) => other !== id).concat(on ? [id] : []);
   drawShare();
-  if (!on) return toast('The watch party is not shown in VRChat anymore');
-  await copy(new URL(out.url, home).href);
+  markRooms();
+  if (!on) {
+    if (now) planned.delete(now.title.key);
+    return toast('The watch party is not shown in VRChat anymore');
+  }
+  const url = new URL(out.url, home).href;
+  if (!byItself) await copy(url);
+  else if (!(await copies(url)))
+    return toast('The watch party has started. Press Copy VRChat Link in the Watch Together window.');
   toast('Link copied. Paste it into an AVPro player in VRChat as a stream. It is up to 15 seconds behind.');
 }
-const tryShare = (on) =>
-  shareParty(on).catch((e) => {
+const tryShare = (...how) =>
+  shareParty(...how).catch((e) => {
     drawShare();
     toast(e.message);
   });
 function drawShare() {
+  drawPlan();
   if (!shared.parties || !party.room) return partyBox.replaceChildren();
   const box = el('input', { type: 'checkbox', checked: partyOn() });
   box.setAttribute('role', 'switch');
@@ -85,20 +99,81 @@ function drawShare() {
     ...(partyOn() ? [el('button', { textContent: 'Copy VRChat Link', onclick: () => tryShare(true) })] : []),
   );
 }
-// Watch Together draws its window again after every change
+// the same switch on the page of a movie or series, where there is no party yet
 const panel = $('party');
+const planBox = el('div', { className: 'vrparty' });
+let planFor = null;
+function drawPlan() {
+  const t = planFor;
+  const possible = t && !t.external && t.files.some((f) => !f.server && works(f));
+  if (!shared.parties || !possible || !panel || panel.classList.contains('gone'))
+    return planBox.replaceChildren();
+  const box = el('input', { type: 'checkbox', checked: planned.has(t.key) });
+  box.setAttribute('role', 'switch');
+  box.onchange = () => {
+    if (!box.checked) return planned.delete(t.key);
+    planned.add(t.key);
+    toast('Now play it. That starts a watch party and copies its link for VRChat.');
+  };
+  const title = 'Playing this starts a watch party and copies its link for VRChat. Needs an AVPro player.';
+  planBox.replaceChildren(el('label', { className: 'toggle', title }, box, 'VRChat Watch Party'));
+}
+function planSwitch(t) {
+  planFor = t;
+  drawPlan();
+  return planBox;
+}
+// not before it plays, the party starts where the video is
+video.addEventListener('playing', () => {
+  if (!now || begun === now || party.room || !shared.parties || !planned.has(now.title.key)) return;
+  begun = now;
+  waiting = true;
+  party.draw();
+  panel?.querySelector('button.primary')?.click();
+});
+// Watch Together draws its window again after every change
 if (panel)
   new MutationObserver(() => {
     if (panel.contains(partyBox)) return;
     drawShare();
     panel.append(partyBox);
+    if (party.room && waiting && begun === now) {
+      waiting = false;
+      return tryShare(true, true);
+    }
     // someone else can have changed it, and the page does not ask by itself while a video is open
     if (party.room) checkStatus().catch(() => {});
   }).observe(panel, { childList: true });
+// on the front page: which parties are in VRChat too, and a link to watch them there without joining here
+const rooms = $('rooms');
+function markRooms() {
+  const listed = shared.listed.filter((id) => id !== party.room?.id);
+  const rows = [...(rooms?.children || [])];
+  rows.forEach((entry, i) => {
+    const id = rows.length === listed.length ? listed[i] : '';
+    const on = shared.open.includes(id);
+    const mark = entry.querySelector('.vrmark');
+    if (on && !mark)
+      entry.firstElementChild.append(
+        el('span', { className: 'vrmark dim', textContent: ' · Also in VRChat' }),
+      );
+    else if (!on) mark?.remove();
+    let send = entry.querySelector('.vrlink');
+    if (!shared.parties || !shared.fits.includes(id)) return send?.remove();
+    if (!send) {
+      send = el('button', { className: 'vrlink', textContent: 'Copy VRChat Link' });
+      send.onclick = () => tryShare(true, false, send.dataset.room);
+      entry.lastElementChild.before(send);
+    }
+    send.dataset.room = id;
+  });
+}
+if (rooms) new MutationObserver(markRooms).observe(rooms, { childList: true });
 function showShare(found) {
   if (JSON.stringify(found) === JSON.stringify(shared)) return;
   shared = found;
   drawShare();
+  markRooms();
 }
 
 function autoplaySwitch(t) {
@@ -129,7 +204,7 @@ addPlugin(pluginId, {
   liveText: () => 'in VRChat Without Converting First',
   buttons: (f) => (works(f) ? [button(f)] : []),
   notes: (f) => (f.converted || f.server || !works(f) ? [] : ['Plays in VRChat Without Converting First.']),
-  titleButtons: (t) => (t.files.some(goesOn) ? [autoplaySwitch(t)] : []),
+  titleButtons: (t) => [...(t.files.some(goesOn) ? [autoplaySwitch(t)] : []), planSwitch(t)],
   titleMenu: (t, f, which) => [
     ['Copy VRChat Link' + (which && ` for${which}`), () => copyLink(f), !!works(f)],
   ],

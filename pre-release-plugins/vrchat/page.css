@@ -1,6 +1,15 @@
 .vrparty > * {
   width: fit-content;
 }
+#rooms > div:has(.vrlink) {
+  flex-wrap: wrap;
+}
+#rooms > div:has(.vrlink) > span {
+  flex-basis: 200px;
+}
+#dlg .vrparty label {
+  margin-top: 8px;
+}
 #party .vrparty button {
   margin-top: 8px;
 }

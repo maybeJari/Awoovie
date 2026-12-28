@@ -80,7 +80,19 @@ class VRChat(Plugin):
 
     def status(self, user):
         on = self.setting("parties") and converts_live()
-        return {"parties": on, "open": list(self._shared()) if on and self.open else []}
+        rooms = self._rooms() if on else {}
+        return {
+            "parties": on,
+            "open": [i for i in rooms if i in self.open],
+            "listed": self._listed(user) if rooms else [],
+            # the ones that can be sent to VRChat
+            "fits": [i for i, r in rooms.items() if file_of(r["file"])],
+        }
+
+    def _listed(self, user):
+        # the parties this person can join, in the order the front page shows them
+        together = self.host.on("together")
+        return [r["id"] for r in together.status(user)] if together else []
 
     def _rooms(self):
         # Watch Together can be off, or another version of it
@@ -106,8 +118,9 @@ class VRChat(Plugin):
     def _share_party(self, wanted, on, user):
         rooms = self._rooms()
         room = rooms.get(wanted)
-        if not room or user not in room["people"]:
-            raise LookupError("You are not in this watch party anymore")
+        if not room or user not in room["people"] and (on is not True or wanted not in self._listed(user)):
+            # everyone who can join may also watch it in VRChat, only the people in it can end that
+            raise LookupError("This watch party is not there for you anymore")
         if on is not True:
             self.open.discard(wanted)
             return {"url": ""}
