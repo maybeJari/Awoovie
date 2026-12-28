@@ -11,7 +11,9 @@ $('password').onclick = () => {
       headers: { 'X-Media': '1' },
       body: JSON.stringify({ old: old.value, new: fresh.value }),
     }).catch(() => ({}));
-    if (!r.ok) throw new Error(offline || !r.json ? 'Host Server is Offline' : (await r.json()).error);
+    if (offline) throw new Error('Host Server is Offline');
+    const out = await r.json?.().catch(() => null);
+    if (!r.ok) throw new Error(out?.error || 'That did not work. Try again.');
     closeSheet();
     toast('Password changed. Sign in again with the new one.');
     setTimeout(signIn, 2500);

@@ -41,12 +41,12 @@ function setAway(on) {
   else setTimeout(() => tab.click(), 0);
 }
 async function api(name, data = {}) {
-  const send = () =>
-    fetch(home + (remote ? 'admin/api/' : 'api/') + name, {
+  const send = (what = name, sent = data) =>
+    fetch(home + (remote ? 'admin/api/' : 'api/') + what, {
       method: 'POST',
       credentials: 'include',
       headers: remote ? { 'X-Media': '1' } : { 'X-Token': token },
-      body: JSON.stringify(data),
+      body: JSON.stringify(sent),
     });
   const saveHere = () =>
     fetch('api/manage.php?do=' + name, {
@@ -59,7 +59,17 @@ async function api(name, data = {}) {
     if (!away || Date.now() > tryAgain) {
       r = await send().catch(() => null);
       if (r?.status === 401) r = (await connected().catch(() => false)) ? await send().catch(() => null) : r;
-      setAway(!r || r.status >= 502);
+      const failed = (r) => !r || r.status >= 502;
+      if (failed(r) && !away) {
+        // one request that failed does not mean that the host is off
+        const again = await send('status', {}).catch(() => null);
+        if (name === 'status') r = again;
+        else if (!failed(again)) {
+          say('That did not work. Try again.');
+          throw new Error('That did not work. Try again.');
+        }
+      }
+      setAway(failed(r));
     }
     if (away) r = await saveHere();
   } else r = await send();
@@ -1356,8 +1366,9 @@ every(
     } catch (error) {
       // the app was closed from outside, for example by build.bat
       if (!(error instanceof TypeError)) return;
-      if (!remote && !updating && ++misses > 2) window.close();
-      if (remote) {
+      misses++;
+      if (!remote && !updating && misses > 2) window.close();
+      if (remote && misses > 1) {
         $('s-caddy').className = 'pill';
         $('why').textContent = 'Host Server is Offline';
       }

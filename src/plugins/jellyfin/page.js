@@ -52,7 +52,8 @@ async function loadJellyfin() {
       if (jelly.mark !== 'off' && run === jelly.run) setJellyfin({ servers: [], items: [], mark: 'off' });
       return;
     }
-    if (!hosted) throw new Error();
+    // what is shown stays when only this request failed
+    if (!hosted || (!offline && jelly.mark)) throw new Error();
     // the hosted website knows the shared ones that work without the server
     const saved = await fetch('api/jellyfin.php' + have, { cache: 'no-store' });
     if (!saved.ok) throw new Error();

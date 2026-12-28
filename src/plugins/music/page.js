@@ -14,9 +14,13 @@ async function loadMusic() {
   // our own music folder, and what people share from their Jellyfins
   const own = await ask('music.json', { cache: 'no-cache' }).catch(() => ({}));
   if (own.status === 401) return signIn();
+  // one that fails while the host is there is no reason to empty the list or stop a song
+  const missed = (r) => !offline && !music.loading && !(r.status < 500);
+  if (missed(own)) return;
   const text = own.ok ? await own.text() : '[]';
   const have = '&have=' + music.mark;
   let shared = await ask('web/jellyfin/music?' + have, { cache: 'no-store' }).catch(() => ({}));
+  if (missed(shared)) return;
   // Jellyfin sharing is turned off
   const off = shared.status === 404;
   if (!shared.ok && !off && hosted)

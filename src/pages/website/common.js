@@ -30,8 +30,7 @@ async function ask(path, options) {
     // the tunnel answers by itself when the pc is off
     const failed = !r || r.status >= 502;
     // one request that fails, or that an ad blocker stops, does not mean that the host is off
-    const sure = offline || ['library.json', 'web/status'].includes(path);
-    const down = failed && (sure || !(await answers()));
+    const down = failed && (offline || !(await answers()));
     if (down !== offline) {
       offline = down;
       draw();

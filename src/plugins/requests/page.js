@@ -15,8 +15,7 @@ async function askWishes(path, data) {
     : { cache: 'no-store' };
   const r = await ask(`web/plugin/${pluginId}/${path}`, options).catch(() => ({}));
   if (r.status === 401) signIn();
-  if (!r.json) throw new Error('Host Server is Offline');
-  const out = await r.json().catch(() => ({}));
+  const out = (await r.json?.().catch(() => null)) || {};
   if (!r.ok)
     throw new Error(offline ? 'Host Server is Offline' : out.error || 'That did not work. Try again.');
   return out;
