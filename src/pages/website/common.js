@@ -11,17 +11,27 @@ const el = (tag, props = {}, ...kids) => {
   e.append(...kids);
   return e;
 };
-let offline = false;
+let offline = false,
+  checking = null;
+// whether the host answers at all, everyone who wonders waits for the same answer
+const answers = () =>
+  (checking ??= fetch(new URL('web/status', home), { credentials: 'include', cache: 'no-store' })
+    .then((r) => r.status < 502)
+    .catch(() => false)
+    .finally(() => (checking = null)));
 async function ask(path, options) {
-  let down = true;
+  let r;
   try {
     const send = () => fetch(new URL(path, home), { credentials: 'include', ...options });
-    let r = await send();
+    r = await send();
     if (r.status === 401 && hosted && (await connected())) r = await send();
-    // the tunnel answers by itself when the pc is off
-    down = r.status >= 502 && ['library.json', 'web/status'].includes(path);
     return r;
   } finally {
+    // the tunnel answers by itself when the pc is off
+    const failed = !r || r.status >= 502;
+    // one request that fails, or that an ad blocker stops, does not mean that the host is off
+    const sure = offline || ['library.json', 'web/status'].includes(path);
+    const down = failed && (sure || !(await answers()));
     if (down !== offline) {
       offline = down;
       draw();
