@@ -37,6 +37,10 @@ settings in the app. The invite link of a watch party then opens a page where th
 - When everyone with an account has left, the party ends after two minutes.
 - Turning the setting off sends all guests away. Videos from a Jellyfin are not shown to them.
 
+**External** has a category for anime: about 40 free films from Wikimedia Commons, most of them shorts from 1907 to
+1952. The list is picked by hand, because many files elsewhere that say they are free are not. They have no English
+subtitles, and they are WebM files, which may not play in VRChat.
+
 ## Trying your own changes
 
 When this folder is next to `Awoovie.exe`, Settings has "Development Mode" under Advanced. While it is on, the

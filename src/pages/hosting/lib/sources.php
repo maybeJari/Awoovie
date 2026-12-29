@@ -250,6 +250,79 @@ class Commons
         ],
     ];
 
+    // picked by hand, many files that say they are free are not. The number is the page of the file
+    const ANIME = [
+        '170417474' => ['Sol Levante', '2020'],
+        '64681324' => ['Kujira (The Whale)', '1952'],
+        '119648039' => ['The Lazy Fox', '1941'],
+        '119648021' => ['My Big Emergency', '1936'],
+        '119723844' => ['Kamishibai Kintaro', '1934'],
+        '64675570' => ['The Three Fearless Frogs', '1933'],
+        '119723827' => ['Rascal Raccoon', '1933'],
+        '64681708' => ['The Ugly Duckling', '1932'],
+        '119723812' => ['Momotaro under the Sea', '1932'],
+        '119648000' => ['The Bear Brothers', '1932'],
+        '119723817' => ['Tonpei and Sarukichi', '1932'],
+        '119723791' => ['Sports Day', '1932'],
+        '119723785' => ['The Cat Purr Dance', '1932'],
+        '119723801' => ['The Development of the Train', '1932'],
+        '119723755' => ['Momotaro in the Sky', '1931'],
+        '119723747' => ['A Wolf Is a Wolf', '1931'],
+        '103241061' => ['Spring Song', '1931'],
+        '64675560' => ['Will Power', '1931'],
+        '64681170' => ['At the Circus', '1931'],
+        '119647986' => ['Old Man Goichi', '1931'],
+        '119723763' => ['Animated Revue: Spring', '1931'],
+        '119723694' => ["The Candy Man's Raccoon Dog Dance", '1931'],
+        '119723733' => ['My Ski Trip', '1930'],
+        '119723740' => ['The Donkey', '1930'],
+        '64675869' => ['The Golden Flower', '1929'],
+        '119723727' => ['Two Worlds', '1929'],
+        '38914840' => ["Taro's Train", '1929'],
+        '38914699' => ['The Stolen Lump', '1929'],
+        '64681436' => ['The Animal Olympics', '1928'],
+        '119723720' => ['The Blossom Man', '1928'],
+        '119647970' => ["Momotaro, Japan's No. 1", '1928'],
+        '64675554' => ['A Ship of Oranges', '1927'],
+        '64681142' => ['Monkey and the Crabs', '1927'],
+        '64674969' => ['Burglars of Baghdad Castle', '1926'],
+        '64675543' => ['The Story of the Monkey King', '1926'],
+        '64674539' => ['A Story of Tobacco', '1926'],
+        '119647958' => ['Diseases Spread', '1926'],
+        '119647941' => ['Ubasuteyama', '1925'],
+        '119647922' => ['The Pot', '1925'],
+        '119647900' => ['The Hare and the Tortoise', '1924'],
+        '103225013' => ['Namakura Gatana (The Dull Sword)', '1917'],
+        '31127097' => ['Katsudo Shashin', '1907'],
+    ];
+
+    private function from_anime($text)
+    {
+        $names = [];
+        foreach (self::ANIME as $name => $film) {
+            if (has_words($film[0], $text)) {
+                $names[] = $name;
+            }
+        }
+        if (!$names) {
+            return [];
+        }
+        $data = fetch_json(self::API, array_merge(self::INFO, [['pageids', implode('|', $names)]]));
+        $found = [];
+        foreach ($names as $name) {
+            $info = get($data, 'query', 'pages', $name, 'videoinfo', 0);
+            if ($info) {
+                $found[] = [
+                    'id' => (string) $name,
+                    'title' => self::ANIME[$name][0],
+                    'year' => self::ANIME[$name][1],
+                    'poster' => (string) get($info, 'thumburl'),
+                ];
+            }
+        }
+        return $found;
+    }
+
     private function from_catalogue($text, $kind, $start)
     {
         list($types, $extra) = self::CATALOGUE[$kind];
@@ -295,6 +368,9 @@ class Commons
     public function search($text, $kind, $cursor)
     {
         $start = is_int($cursor) && $cursor > 0 ? $cursor : 0;
+        if ($kind === 'anime') {
+            return [$this->from_anime($text), null];
+        }
         if (isset(self::CATALOGUE[$kind])) {
             return $this->from_catalogue($text, $kind, $start);
         }
@@ -359,7 +435,7 @@ class Commons
         foreach (get($info, 'extmetadata') ?: [] as $key => $value) {
             $extra[$key] = plain(get($value, 'value'));
         }
-        list($title, $year) = $this->title($page['title']);
+        list($title, $year) = get(self::ANIME, $id) ?: $this->title($page['title']);
         $length = (int) get($info, 'duration');
         $best = [];
         foreach (get($info, 'derivatives') ?: [] as $d) {
