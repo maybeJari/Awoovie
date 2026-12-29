@@ -309,13 +309,26 @@ class Services:
         if self.processes["caddy"].poll() is not None:
             raise RuntimeError("Caddy did not start. See the log.")
 
-    def renew(self):
-        # only the web server has to know what changed. The tunnel stays, a new one takes much longer
+    def renew(self, name="caddy"):
+        # starts one of them again, for a new version or other settings, and leaves the other one alone
         with self.lock:
-            if not self.wanted or not self.healthy():
-                return self.start()
-            self._end({"caddy": self.processes["caddy"]})
-            self._run_caddy()
+            old = {name: self.processes[name]} if name in self.processes else {}
+            if name == "caddy":
+                self._end(old)
+                return self._run_caddy()
+            if config["tunnel_mode"] == "named" and self.status().get(name) == "running":
+                # two can be open at the same time, so nobody has to wait for the new one
+                self._open_tunnel()
+                time.sleep(5)
+                if self.status()[name] == "running":
+                    return self._end(old)
+            self._end(old)
+            self.address = ""
+            self._open_tunnel()
+
+    def end(self, name):
+        with self.lock:
+            self._end({name: self.processes[name]} if name in self.processes else {})
 
     @staticmethod
     def _tunnel_settings():

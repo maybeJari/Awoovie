@@ -282,7 +282,9 @@ class Updates:
 
     def _use(self, found):
         before = {key: config[key] for key in found}
-        running = services.wanted and "ffmpeg" not in found
+        # only what is new starts again
+        parts = [part for key, part in (("caddy", "caddy"), ("cloudflared", "tunnel")) if key in found]
+        parts = [part for part in parts if services.wanted and part in services.status()]
         targets = {key: PROGRAMS / Path(path).name for key, path in found.items()}
         done = []
         try:
@@ -290,19 +292,19 @@ class Updates:
                 swap(Path(found[key]), target)
                 done.append(target)
                 config[key] = str(target)
-            if running:
-                services.start()
+            for part in parts:
+                services.renew(part)
                 time.sleep(5)
-                if "stopped" in services.status().values():
+                if services.status().get(part) != "running":
                     raise RuntimeError("The server did not start with the new version")
         except Exception:
-            if running:
-                services.stop()
+            for part in parts:
+                services.end(part)
             for target in done:
                 swap_back(target)
             config.update(before)
-            if running:
-                services.start()
+            for part in parts:
+                services.renew(part)
             raise
         save_config()
         remove_old(PROGRAMS)
