@@ -26,8 +26,9 @@ class LiveStream {
       if (r.status === 503) this.busy = true;
       if (r.status === 503 || r.status === 500) throw new Error();
       // the host can be starting again, that takes longer than a bad connection
-      if (this.patient ? performance.now() - since > 180000 : tries === 4) throw new Error();
-      await new Promise((done) => setTimeout(done, this.patient ? 2000 : 1000 * (tries + 1)));
+      const away = this.patient && (r.error || r.status > 503);
+      if (away ? performance.now() - since > 180000 : tries >= 4) throw new Error();
+      await new Promise((done) => setTimeout(done, away ? 2000 : 1000 * (tries + 1)));
     }
   }
   async change(action) {
@@ -372,7 +373,7 @@ video.ontimeupdate = () => {
 function drawSkip() {
   const [start, end] = now?.file.intro || [0, 0],
     at = video.currentTime;
-  $('skipintro').hidden = !(end && at >= start && at < end - 1);
+  $('skipintro').hidden = party.led || !(end && at >= start && at < end - 1);
 }
 function skipIntro() {
   if ($('skipintro').hidden) return;
@@ -399,7 +400,7 @@ video.textTracks.onchange = () => {
 video.onended = () => {
   save();
   const n = now && $('autoplay').checked && (now.file.season !== null || now.file.part) && near(1);
-  if (!n) return;
+  if (!n || party.led) return;
   // a watch party goes on together
   if (party.room) return location.replace('#' + nearAddress(n));
   let left = 8;
@@ -461,6 +462,7 @@ video.onerror = () => {
 function playNear(step) {
   const file = near(step);
   hideUpNext();
+  if (file && party.led) return party.tell({ file: placeKey(file) });
   if (file) location.replace('#' + nearAddress(file));
 }
 $('prev').onclick = () => playNear(-1);
@@ -534,6 +536,7 @@ function icon(name, solid) {
 }
 function toggle() {
   const start = video.paused;
+  if (party.led && !(start && party.room.playing)) return party.tell({ playing: start });
   flash(start ? 'play' : 'pause');
   // when the others are playing already, starting only catches up with them
   if (party.room && !(start && party.room.playing)) party.tell({ playing: start });
@@ -541,11 +544,13 @@ function toggle() {
   wake();
 }
 function seekTo(at) {
+  if (party.led) return party.tell({ at });
   video.currentTime = at;
   if (party.room) party.tell({ at });
 }
 function jump(by) {
   if (!video.duration) return;
+  if (party.led) return party.tell({ at: video.currentTime });
   seekTo(Math.min(video.duration - 1, Math.max(0, video.currentTime + by)));
   flash((by > 0 ? '+' : '') + by + 's');
   wake();

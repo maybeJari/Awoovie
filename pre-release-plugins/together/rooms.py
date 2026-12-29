@@ -24,7 +24,7 @@ class Restarting(ConnectionError):
 
 
 class Rooms:
-    # people who watch the same video at the same time. A room ends when it is empty, and is only
+    # people who watch the same video at the same time, whoever started it controls it. A room ends when it is empty, and is only
     # saved for the moment that the app or this plugin starts again.
     def __init__(self, log):
         self.rooms, self.changed, self.log = {}, threading.Condition(), log
@@ -96,7 +96,14 @@ class Rooms:
             "held": bool(room["held"]),
             "people": names,
             "count": len(room["people"]),
+            # how many pages and players of the owner are in it
+            "leading": sum(self._leads(room, p) for p in room["people"].values()),
         }
+
+    @staticmethod
+    def _leads(room, person):
+        # by account, so they can come back or go on somewhere else. Guests have (Guest) in their name
+        return person["user"] == room["owner"] and not person.get("guest")
 
     def _news(self, room, note="", by=""):
         room.update(mark=room["mark"] + 1, note=note, by=by)
@@ -222,7 +229,8 @@ class Rooms:
         # someone who is alone had to wait for the video, nobody else has to know
         with self.changed:
             room = self._find(wanted)
-            if list(room["people"]) == [viewer] and not room["held"]:
+            alone = list(room["people"]) == [viewer] and self._leads(room, room["people"][viewer])
+            if alone and not room["held"]:
                 self._set(room, at, room["playing"])
             return self._state(room)
 
@@ -232,6 +240,8 @@ class Rooms:
             person = room["people"].get(viewer)
             if not person:
                 raise LookupError("You are not in this watch party anymore")
+            if not self._leads(room, person):
+                raise ValueError(f"Only {room['owner']} can control this watch party")
             if file and file == room["file"]:
                 return self._state(room)  # everyone reaches the end at the same time
             moved = abs(at - self._place(room)) > 1.5

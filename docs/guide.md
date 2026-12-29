@@ -231,9 +231,11 @@ click a title to take it off the row.
 ## Watch Together
 
 Press the people button in the player and start a watch party. The invite link is copied
-and people with an account here also see a Join button on the front page. Everyone can
-play, pause, skip and change the episode. After a skip it waits up to 12 seconds for
-people who are still loading. Films from the External tab can't be watched together.
+and people with an account here also see a Join button on the front page. Only whoever started it can play, pause,
+skip and change the episode, make it private, or send it to VRChat and choose its audio and subtitles there. That
+works on every device with their account. When they leave, the video goes on, and they can come back to control it.
+After a skip it waits up to 12 seconds for people who are still loading. Films from the External tab can't be
+watched together.
 
 A party of your own that goes on elsewhere, like in VRChat, has an Invite button on your front page that copies
 its link. Turn on "Private Watch Party" in the same window before you start one, or under "VRChat Watch Party" on

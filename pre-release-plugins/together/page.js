@@ -1,4 +1,4 @@
-// Watch Together: everyone in a room sees the same moment, and anyone may play, pause and skip
+// Watch Together: everyone in a room sees the same moment, only whoever started it can play, pause and skip
 let room = null,
   openRooms = [];
 
@@ -20,7 +20,9 @@ async function askRoom(path, data = {}) {
 }
 const inRoom = () => !!now && !!room && placeKey(now.file) === room.file;
 // where the room is right now
-const roomPlace = () => room.at + (room.playing && !room.held ? (performance.now() - room.got) / 1000 : 0);
+const exactPlace = () => room.at + (room.playing && !room.held ? (performance.now() - room.got) / 1000 : 0);
+// below zero the next episode has not begun yet
+const roomPlace = () => Math.max(0, exactPlace());
 
 // also works while the page is being closed
 const sayGoodbye = (id) =>
@@ -115,6 +117,12 @@ function openFromRoom(hash) {
 // what someone did here, for everyone
 async function tellRoom(change) {
   if (!room) return;
+  if (!room.yours) {
+    toast(`Only ${room.owner} can control this watch party`);
+    if (change.file) return applyRoom({ ...room, at: exactPlace() });
+    room.sought = 0;
+    return follow();
+  }
   const mine = room;
   Object.assign(room, { at: video.currentTime }, change, {
     got: performance.now(),
@@ -139,7 +147,7 @@ function follow() {
     waited = performance.now() - room.sought;
   stage.classList.toggle('held', room.held);
   if (place >= video.duration - 1) return; // the end comes by itself
-  if (room.held || !room.playing) {
+  if (room.held || !room.playing || exactPlace() < 0) {
     if (!video.paused) {
       room.touched = performance.now();
       video.pause();
@@ -157,7 +165,7 @@ function follow() {
     video.play().catch(() => {});
   }
   if (video.seeking || video.readyState < 3) return;
-  if (room.count === 1 && Math.abs(late) > 0.5) {
+  if (room.count === 1 && room.yours && Math.abs(late) > 0.5) {
     // nobody to catch up with
     Object.assign(room, { at: video.currentTime, got: performance.now() });
     askRoom(room.id + '/settle', { at: room.at }).catch(() => {});
@@ -208,6 +216,7 @@ async function setPrivate(on, id = room.id) {
   }
 }
 function drawParty() {
+  stage.classList.toggle('led', !!room && !room.yours);
   $('partybtn').hidden = !now || !!now.title.external;
   $('partybtn').classList.toggle('lit', !!room);
   $('partycount').textContent = room ? room.people.length : '';
@@ -216,6 +225,9 @@ function drawParty() {
     ...(room
       ? [
           el('p', { textContent: room.people.join(', ') }),
+          el('p', {
+            textContent: `${room.yours ? 'Only you' : `Only ${room.owner}`} can play, pause and skip.`,
+          }),
           ...(room.invite
             ? [el('p', { textContent: 'Anyone with the invite link can join, also without an account.' })]
             : []),
@@ -237,7 +249,7 @@ function drawParty() {
               (wantsPrivate()
                 ? 'Friends can only join with the invite link.'
                 : 'Friends with an account here join with a link or the Join button on their front page.') +
-              ' Playing, pausing and skipping is shared.',
+              ' Only you can play, pause and skip.',
           }),
           privateSwitch(wantsPrivate(), (on) => {
             store.set('party-private', on ? '1' : '');
@@ -297,6 +309,7 @@ $('resume').before($('rooms'));
 $('menu').after($('party'), $('heldnote'));
 $('ccbtn').before($('partybtn'));
 Object.defineProperty(party, 'room', { get: () => room });
+Object.defineProperty(party, 'led', { get: () => !!room && !room.yours });
 Object.assign(party, {
   joined: inRoom,
   place: roomPlace,

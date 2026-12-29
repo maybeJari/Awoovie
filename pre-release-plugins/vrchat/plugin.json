@@ -1,7 +1,7 @@
 {
   "id": "vrchat",
   "name": "VRChat Playback",
-  "version": "1.3.0-pre_release.7",
+  "version": "1.3.0-pre_release.8",
   "author": "Awoovie",
   "description": "Links that play in VRChat video players, without signing in. Also for watch parties.",
   "github": "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins/vrchat",

@@ -204,8 +204,10 @@ class VRChat(Plugin):
             "private": on and self._can_hide(),
             "open": [i for i in rooms if i in self.open],
             "listed": listed,
-            # the ones that can be sent to VRChat
-            "fits": [i for i, r in rooms.items() if file_of(r["file"])],
+            # the ones this person can get a link for, only the owner can send one to VRChat
+            "fits": [
+                i for i, r in rooms.items() if (i in self.open or self._owns(r, user)) and file_of(r["file"])
+            ],
             # what this person began with a link, so watching it here joins that one
             "mine": [
                 {"id": i, "file": rooms[i]["file"]}
@@ -308,8 +310,9 @@ class VRChat(Plugin):
             if state["held"]:
                 state = rooms.ready(room, begun["viewer"], state["mark"])
             party = self._party(party_id(room))
-            # with others in it their page goes on by itself
-            if begun["next"] and state["count"] == 1 and party and party.over(state):
+            # a page of whoever started it goes on by itself, an older Watch Together lets everyone do that
+            alone = state.get("leading", state["count"]) == 1
+            if begun["next"] and alone and party and party.over(state):
                 following = episodes_from(play_id(file_of(state["file"])))[1:]
                 if following:
                     # before zero, so it begins at the start when the last piece of this one is over
@@ -335,12 +338,21 @@ class VRChat(Plugin):
         if begun and rooms:
             rooms.leave(room, begun["viewer"])
 
+    @staticmethod
+    def _owns(room, user):
+        # an older Watch Together does not say who started it
+        return user == room["owner"] if "owner" in room else user in room["people"]
+
     def _share_party(self, wanted, on, user, look=None):
         rooms = self._rooms()
         room = rooms.get(wanted)
         if not room or user not in room["people"] and (on is not True or wanted not in self._listed(user)):
-            # everyone who can join may also watch it in VRChat, only the people in it can end that
+            # everyone who can join may also watch it in VRChat
             raise LookupError("This watch party is not there for you anymore")
+        if not self._owns(room, user):
+            if on is not True or wanted not in self.open:
+                raise LookupError(f"Only {room.get('owner', 'who started it')} can change this")
+            look = None  # it stays as the owner chose
         if on is not True:
             self.open.discard(wanted)
             self._end(wanted)

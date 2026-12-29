@@ -127,7 +127,8 @@ function drawShare() {
     tryShare(box.checked);
   };
   partyBox.replaceChildren(
-    el('label', { className: 'toggle' }, box, 'VRChat Watch Party'),
+    // only whoever started the party can change it
+    ...(party.led ? [] : [el('label', { className: 'toggle' }, box, 'VRChat Watch Party')]),
     ...(partyOn() ? [el('button', { textContent: 'Copy VRChat Link', onclick: () => tryShare(true) })] : []),
   );
 }

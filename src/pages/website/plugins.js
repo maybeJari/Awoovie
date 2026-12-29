@@ -6,6 +6,7 @@ const jelly = { servers: [], titles: [], busy: false, hosting: false, offline: f
 // people who watch the same moment, the player tells it what happens here. Another plugin fills it in
 const party = {
   room: null,
+  led: false, // someone else controls it
   joined: () => false,
   place: () => 0,
   tell() {},

@@ -184,10 +184,7 @@
         <button id="tap" class="primary" hidden>Press to Watch</button>
       </div>
       <div id="controls">
-        <button id="toggle">Play</button>
-        <button id="minus" aria-label="Back 10 Seconds">−10</button>
-        <button id="plus" aria-label="Forward 10 Seconds">+10</button>
-        <input id="bar" type="range" min="0" max="1" step="1" value="0" aria-label="Position" />
+        <progress id="bar" max="1" value="0" aria-label="Position"></progress>
         <span id="time"></span>
         <input id="volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume" />
         <select id="subs" aria-label="Subtitles" hidden></select>
@@ -204,8 +201,7 @@
         .join('');
       const NATIVE_HLS = 'webkitShowPlaybackTargetPicker' in video || !window.MediaSource;
       let room = null,
-        live = null,
-        dragging = false;
+        live = null;
 
       function over(text) {
         room = null;
@@ -385,12 +381,14 @@
 
       // ---- staying where the others are
 
-      const place = () => room.at + (room.playing && !room.held ? (performance.now() - room.got) / 1000 : 0);
+      const exact = () => room.at + (room.playing && !room.held ? (performance.now() - room.got) / 1000 : 0);
+      // below zero the next episode has not begun yet
+      const place = () => Math.max(0, exact());
       function apply(state) {
         if (!room || state.mark < room.mark) return;
         const news = room.mark && state.mark > room.mark;
         Object.assign(room, state, { got: performance.now() });
-        if (news && state.note && !state.mine) note(state.note);
+        if (news && state.note) note(state.note);
         $('title').textContent = room.title;
         $('people').textContent = room.people.join(', ');
         if (room.shown !== room.video || room.told === undefined) {
@@ -408,7 +406,7 @@
           late = at - video.currentTime,
           waited = performance.now() - room.sought;
         if (at >= video.duration - 1) return;
-        if (room.held || !room.playing) {
+        if (room.held || !room.playing || exact() < 0) {
           if (!video.paused) video.pause();
           speed(1);
           if (Math.abs(late) > 0.3 && !video.seeking) video.currentTime = at;
@@ -448,22 +446,6 @@
           await new Promise((done) => setTimeout(done, 1500));
         }
       }
-      // what someone did here, for everyone
-      async function change(what) {
-        if (!room?.video) return;
-        const mine = room;
-        const wanted = { at: Math.max(0, place()), playing: room.playing, ...what };
-        Object.assign(room, wanted, { got: performance.now() });
-        if (!room.shown) load();
-        follow();
-        try {
-          const state = await tell('set', wanted);
-          if (room === mine) apply(state);
-        } catch (e) {
-          if (room === mine) note(e.message);
-        }
-      }
-
       // ---- the page
 
       const clock = (s) => {
@@ -471,27 +453,15 @@
         return (h ? `${h}:${String(m).padStart(2, '0')}` : m) + ':' + rest.padStart(2, '0');
       };
       function draw() {
-        $('toggle').textContent = room.playing ? 'Pause' : 'Play';
         if (room.held && room.video) note('Waiting for everyone to load', true);
         else if ($('note').textContent.startsWith('Waiting for')) note('');
-        if (dragging || !video.duration) return;
+        if (!video.duration) return;
         $('bar').max = Math.floor(video.duration);
         $('bar').value = video.currentTime;
         $('time').textContent = `${clock(video.currentTime)} / ${clock(video.duration)}`;
       }
-      const toggle = () => ($('tap').hidden ? change({ playing: room.shown ? !room.playing : true }) : start());
-      const jump = (to) => change({ at: Math.max(0, Math.min((video.duration || 1) - 1, to)) });
-      $('toggle').onclick = video.onclick = toggle;
-      $('minus').onclick = () => jump(video.currentTime - 10);
-      $('plus').onclick = () => jump(video.currentTime + 10);
-      $('bar').oninput = () => {
-        dragging = true;
-        $('time').textContent = `${clock($('bar').value)} / ${clock(video.duration || 0)}`;
-      };
-      $('bar').onchange = () => {
-        dragging = false;
-        jump(Number($('bar').value));
-      };
+      const press = () => ($('tap').hidden ? note(`Only ${room.owner} can play, pause and skip`) : start());
+      video.onclick = press;
       $('volume').oninput = () => (video.volume = Number($('volume').value));
       $('full').onclick = () => {
         if (document.fullscreenElement) document.exitFullscreen();
@@ -501,9 +471,7 @@
       addEventListener('keydown', (e) => {
         if (!room || e.target.closest('input, select, button')) return;
         const does = {
-          ' ': toggle,
-          ArrowLeft: () => jump(video.currentTime - 10),
-          ArrowRight: () => jump(video.currentTime + 10),
+          ' ': press,
           f: () => $('full').click(),
         }[e.key];
         if (!does) return;

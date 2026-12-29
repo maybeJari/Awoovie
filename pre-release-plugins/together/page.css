@@ -18,6 +18,13 @@
     flex-basis: 100%;
   }
 }
+/* someone else controls this party */
+.led :is(#prev, #next, #minus, #plus, #skipintro) {
+  display: none;
+}
+.led .seekbar {
+  pointer-events: none;
+}
 #partybtn {
   position: relative;
 }

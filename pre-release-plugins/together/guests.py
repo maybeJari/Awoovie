@@ -127,14 +127,6 @@ class Guests:
             state = self.rooms.wait(room, guest, int(sent.get("have", "0")))
         elif do == "ready":
             state = self.rooms.ready(room, guest, int(sent.get("mark", "")))
-        elif do in ("set", "settle"):
-            at = float(sent.get("at", ""))
-            if not 0 <= at <= 1e6:
-                raise ValueError("No such place")
-            if do == "set":
-                state = self.rooms.update(room, guest, at, sent.get("playing") == "true")
-            else:
-                state = self.rooms.settle(room, guest, at)
         else:
             raise LookupError("Not found")
         return self._state(state, guest)
@@ -151,8 +143,7 @@ class Guests:
     def _state(self, state, guest):
         # only what the page needs, not who did it or how files are called here
         item = item_at(state["file"])
-        about = {k: state[k] for k in ("at", "playing", "held", "mark", "note", "people", "count")}
-        about["mine"] = state["by"] == guest
+        about = {k: state[k] for k in ("at", "playing", "held", "mark", "note", "people", "count", "owner")}
         about.update(title="", video="", live=False, subtitles=[], problem="")
         path = path_of(item) if item else ""
         if not path or not os.path.isfile(path):
