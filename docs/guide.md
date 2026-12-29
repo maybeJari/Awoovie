@@ -115,7 +115,8 @@ paste the link into the video player's subtitle field, if it has one.
 VRChat may need "Allow Untrusted URLs" turned on.
 Anime uses "Preferred Audio for Anime" in Settings, which is Japanese, when the file has it. When an original
 is converted while it plays and the audio is not English, English subtitles are drawn into the picture. The
-first time that can take half a minute for a big file, because all of it has to be read once.
+first time that can take a few minutes for a big file, because all of it has to be read once. The video starts
+without them then, and they appear as soon as they are ready.
 
 Picture subtitles (Blu-ray PGS / DVD) cannot become .srt. Use "Burn Subtitles into Picture".
 For files you converted earlier, select them and press Convert: the video is

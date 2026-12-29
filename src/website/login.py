@@ -325,10 +325,11 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
                 viewer = secrets.token_hex(6)
             try:
                 if plugin:
-                    return self._answer(host.on(plugin).stream(m[2], m[3], viewer, user))
-                data, kind = actions.stream(
-                    m[2], m[3], viewer, user, query.get("only", ""), query.get("parts", "")
-                )
+                    found = host.on(plugin).stream(m[2], m[3], viewer, user)
+                else:
+                    data, kind = actions.stream(
+                        m[2], m[3], viewer, user, query.get("only", ""), query.get("parts", "")
+                    )
             except Busy:
                 return self._data(b"", "text/plain", 503)
             except Moved:
@@ -338,6 +339,9 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
             except (OSError, RuntimeError) as error:
                 log("Could not play an original", "error", error)
                 return self._data(b"", "text/plain", 500)
+            # not in the try, a player that is gone by now is no problem with the video
+            if plugin:
+                return self._answer(found)
             self._data(data, kind, 200 if data else 404)
 
         def _pass_on(self, found):

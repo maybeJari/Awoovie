@@ -10,6 +10,7 @@ from video import media
 from video.converter import IMAGE_SUBS, PARTLY, TEXT_SUBS, decode_text, external_subs
 
 DAYS = 3  # how long they are kept after the last time
+PATIENCE = 6  # a video starts without them after this, reading a big file can take minutes
 FONTS = (".ttf", ".otf", ".ttc")
 
 
@@ -29,35 +30,54 @@ def best_track(tracks, wanted):
     return min((t for t in known if language(t[1]) in (wanted, "und")), key=order, default=None)
 
 
+class Job:
+    def __init__(self):
+        self.started, self.done, self.found = time.time(), threading.Event(), None
+
+
 class Drawn:
     def __init__(self, folder, get_cfg, log):
         self.folder, self.get_cfg, self.log = Path(folder), get_cfg, log
-        self.lock, self.locks, self.ready = threading.Lock(), {}, {}
+        self.lock, self.jobs = threading.Lock(), {}
 
     def of(self, path, info, wanted):
-        # {"picture": track} for pictures, {"folder": ...} with subs.ass and fonts for text, None without any
+        # {"picture": track} for pictures, {"folder": ...} with subs.ass and fonts for text.
+        # None without any, and while they are not ready yet
         if not wanted or path.startswith("http://"):
             return None
-        try:
-            key = media.file_id(f"{path}|{os.path.getmtime(path)}|{wanted}")
-            with self.lock:
-                lock = self.locks.setdefault(key, threading.Lock())
-            with lock:
-                if key not in self.ready:
-                    self.ready[key] = self._find(Path(path), info, wanted, self.folder / key)
-                found = self.ready[key]
-                if found and "folder" in found:
-                    if not (found["folder"] / "subs.ass").is_file():
-                        del self.ready[key]
-                        return None
-                    os.utime(found["folder"])
-                return found
-        except (OSError, RuntimeError) as error:
-            self.log(f"Could not get the subtitles of {os.path.basename(path)}", "warning", error)
-            return None
+        key = media.file_id(f"{path}|{os.path.getmtime(path)}|{wanted}")
+        job = self._job(key, path, info, wanted)
+        job.done.wait(max(0, job.started + PATIENCE - time.time()))
+        found = job.found
+        if found and "folder" in found:
+            try:
+                os.utime(found["folder"] / "subs.ass")
+                os.utime(found["folder"])
+            except OSError:
+                # someone deleted them, the next one who asks gets them made again
+                with self.lock:
+                    self.jobs.pop(key, None)
+                return None
+        return found
 
     def soon(self, path, info, wanted):
-        threading.Thread(target=self.of, args=(path, info, wanted), daemon=True).start()
+        if wanted and not path.startswith("http://"):
+            self._job(media.file_id(f"{path}|{os.path.getmtime(path)}|{wanted}"), path, info, wanted)
+
+    def _job(self, key, path, info, wanted):
+        with self.lock:
+            if key not in self.jobs:
+                self.jobs[key] = job = Job()
+                threading.Thread(target=self._work, args=(job, key, path, info, wanted), daemon=True).start()
+            return self.jobs[key]
+
+    def _work(self, job, key, path, info, wanted):
+        try:
+            job.found = self._find(Path(path), info, wanted, self.folder / key)
+        except (OSError, RuntimeError) as error:
+            self.log(f"Could not get the subtitles of {os.path.basename(path)}", "warning", error)
+        finally:
+            job.done.set()
 
     def _find(self, path, info, wanted, folder):
         tracks = [s for s in info["streams"] if s["codec_type"] == "subtitle"]

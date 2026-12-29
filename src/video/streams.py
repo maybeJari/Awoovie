@@ -109,6 +109,7 @@ class Stream:
     def __init__(self, cfg, path, kind, info, gpu, log, drawn=None, choice=("", "")):
         self.kind = kind  # m4s for browsers, ts for everything else
         self.drawn = drawn  # subtitles for in the picture
+        self.late = None  # those that were ready after it began, for the next piece
         self.choice = choice  # the languages someone picked for audio and subtitles
         self.viewers = {}
         self.cfg, self.path, self.info, self.gpu, self.log = cfg, path, info, gpu, log
@@ -277,18 +278,23 @@ class Stream:
     def part(self, number):
         with self.changed:
             self.used, self.wanted = time.time(), number
+            if self.late:
+                self.drawn, self.late = self.late, None
+                self.parts = {n: part for n, part in self.parts.items() if n < number}
+                self._start(number)
             while len(self.parts) > KEEP:
                 del self.parts[max(self.parts, key=lambda n: abs(n - number))]
             self.changed.notify_all()
-            run = self.run
             if number not in self.parts:
                 if not self.covers(number):
                     self._start(number)
                 run = self.run
-                self._wait(lambda: number in self.parts or self.ended or self.run != run)
+                # it can also start again for this same piece
+                here = lambda: self.run == run or self.covers(number)
+                self._wait(lambda: number in self.parts or self.ended or not here())
+                if number not in self.parts and not (self.ended and here() and number >= self.next):
+                    raise Moved()
             self.used = time.time()
-            if number not in self.parts and not (self.ended and self.run == run and number >= self.next):
-                raise Moved()
             return self.parts.get(number, b"")
 
     def close(self):
@@ -424,6 +430,8 @@ class Streams:
                         target=self.prepare, args=(self.following[path], kind, choice), daemon=True
                     ).start()
                 self._log_playing(path, kind, gpu)
+            if drawn and not stream.drawn:
+                stream.late = drawn
             stream.viewers[viewer] = time.time()
             return stream
 
