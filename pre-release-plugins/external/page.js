@@ -132,14 +132,15 @@ async function findExternal(fresh) {
   external.busy = false;
   external.dry = fresh || external.items.length > before ? 0 : external.dry + 1;
   draw();
-  moreSoon.unobserve($('more'));
-  moreSoon.observe($('more'));
+  // asks again, the end may still be close
+  moreSoon.unobserve($('more-soon'));
+  moreSoon.observe($('more-soon'));
 }
 // loads the next films before you reach the end, unless a source keeps coming back empty
 const moreSoon = new IntersectionObserver(
   ([seen]) => {
     if (!seen.isIntersecting || filter !== 'external' || external.busy) return;
-    if (external.next && !external.message && external.dry < 3) findExternal(false);
+    findExternal(false);
   },
   { rootMargin: '1500px' },
 );
@@ -284,10 +285,10 @@ function drawExternal() {
   $('empty').textContent = external.message || 'Nothing found.';
   $('sourcefail').hidden = external.busy || !external.failed.length;
   $('sourcefail').textContent = `Not answering right now: ${external.failed.join(', ')}.`;
-  const more = external.items.length > 0 && (external.busy || external.next);
-  $('more').hidden = !more && !(external.message && external.next);
-  $('more').disabled = external.busy;
-  $('more').textContent = external.busy ? 'Loading More…' : external.message ? 'Try Again' : 'Load More';
+  const byItself = external.busy || (!external.message && external.dry < 3);
+  $('more-soon').hidden = !external.items.length || !external.next || !byItself;
+  $('more').hidden = !external.next || byItself;
+  $('more').textContent = external.message ? 'Try Again' : 'Keep Looking';
 }
 
 // one goes above the titles, the other below them
@@ -302,7 +303,7 @@ $('more').onclick = () => findExternal(false);
 
 addPlugin(pluginId, {
   controls: ['kind', 'origin'],
-  extras: ['notice', 'more'],
+  extras: ['notice', 'more', 'more-soon'],
   draw: drawExternal,
   entered: () => {
     if (filter === pluginId && external.query !== $('q').value) findExternal(true);

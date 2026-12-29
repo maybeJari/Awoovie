@@ -1,5 +1,5 @@
 // the Radio tab, and a player at the bottom that keeps playing while you look around
-const radio = { items: [], mine: [], next: null, asked: null, run: 0, busy: false, message: '' };
+const radio = { items: [], mine: [], next: null, asked: null, run: 0, busy: false, message: '', dry: 0 };
 Object.assign(radio, { on: null, paused: false, tries: 0, since: 0, timer: 0 });
 const GENRES = {
   pop: 'Pop',
@@ -169,7 +169,8 @@ const wanted = () => ({
 });
 async function findStations(fresh) {
   if (fresh) Object.assign(radio, { items: [], next: null });
-  const run = ++radio.run;
+  const run = ++radio.run,
+    before = radio.items.length;
   Object.assign(radio, { busy: true, message: '' });
   draw();
   try {
@@ -201,8 +202,17 @@ async function findStations(fresh) {
     radio.message = e.message;
   }
   radio.busy = false;
+  radio.dry = fresh || radio.items.length > before ? 0 : radio.dry + 1;
   draw();
+  // asks again, the end may still be close
+  moreSoon.unobserve($('radio-soon'));
+  moreSoon.observe($('radio-soon'));
 }
+// loads the next stations before you reach the end, unless nothing usable comes back
+const moreSoon = new IntersectionObserver(
+  ([seen]) => seen.isIntersecting && filter === pluginId && !radio.busy && findStations(false),
+  { rootMargin: '1500px' },
+);
 
 function drawRadio() {
   const own = $('radio-view').value === 'mine',
@@ -227,9 +237,10 @@ function drawRadio() {
   $('empty').textContent =
     radio.message ||
     (own && !radio.mine.length ? 'Press the star on a station to keep it here.' : 'No stations found.');
-  $('radio-more').hidden = own || !radio.next || waits;
-  $('radio-more').disabled = radio.busy;
-  $('radio-more').textContent = radio.busy ? 'Loading More…' : radio.message ? 'Try Again' : 'Load More';
+  const byItself = radio.busy || (!radio.message && radio.dry < 3);
+  $('radio-soon').hidden = own || !list.length || !radio.next || !byItself;
+  $('radio-more').hidden = own || !radio.next || byItself;
+  $('radio-more').textContent = radio.message ? 'Try Again' : 'Keep Looking';
 }
 function stationCard(s) {
   const art = poster(s.icon, s.name);
@@ -433,7 +444,7 @@ $('radio').menu = radioMenu;
 let typing;
 addPlugin(pluginId, {
   controls: ['radio-view', 'radio-country', 'radio-genre'],
-  extras: ['radio-more'],
+  extras: ['radio-more', 'radio-soon'],
   draw: drawRadio,
   entered() {
     if (filter !== pluginId) return;

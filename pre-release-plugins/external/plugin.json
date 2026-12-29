@@ -1,7 +1,7 @@
 {
   "id": "external",
   "name": "External",
-  "version": "1.2.0-pre_release",
+  "version": "1.2.0-pre_release.2",
   "author": "Awoovie",
   "description": "Free films from public sources like the Internet Archive.",
   "github": "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins/external",

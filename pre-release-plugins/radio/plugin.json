@@ -1,7 +1,7 @@
 {
   "id": "radio",
   "name": "Radio",
-  "version": "1.0.0-pre_release",
+  "version": "1.0.0-pre_release.2",
   "author": "Awoovie",
   "description": "A Radio tab with stations from all over the world.",
   "github": "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins/radio",
