@@ -37,6 +37,17 @@ settings in the app. The invite link of a watch party then opens a page where th
 - When everyone with an account has left, the party ends after two minutes.
 - Turning the setting off sends all guests away. Videos from a Jellyfin are not shown to them.
 
+**Radio** is a new tab with stations from all over the world, by country, genre or name. The star keeps a station in
+"My Stations", everyone has their own. The radio plays on while you look around, and stops when a video or song starts.
+
+- The stations come from [Radio Browser](https://www.radio-browser.info), a free directory that everyone can add to.
+  Awoovie doesn't check them.
+- The browser asks the directory and plays the station by itself, not through this PC. Both see the address of the
+  listener, but not their name.
+- Stations without https are left out, because browsers don't play them on a secure website.
+- With your own web hosting it also works while this PC is off. Stars you press then are saved in that browser, and
+  in your account when the PC is back.
+
 **External** has a category for anime: about 40 free films from Wikimedia Commons, most of them shorts from 1907 to
 1952. The list is picked by hand, because many files elsewhere that say they are free are not. They have no English
 subtitles, and they are WebM files, which may not play in VRChat.

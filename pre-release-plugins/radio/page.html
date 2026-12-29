@@ -1,0 +1,24 @@
+<select id="radio-view" aria-label="Show" hidden>
+  <option value="">All Stations</option>
+  <option value="mine">My Stations</option>
+</select>
+<select id="radio-country" aria-label="Country" hidden></select>
+<select id="radio-genre" aria-label="Genre" hidden></select>
+<p class="more"><button id="radio-more" hidden>Load More</button></p>
+<audio id="radio-sound" preload="none"></audio>
+<section id="radio" aria-label="Radio Player" hidden>
+  <div id="radio-art"></div>
+  <div class="about"><b id="radio-name"></b><span id="radio-state" role="status"></span></div>
+  <button id="radio-toggle" class="icon" aria-label="Play or Pause">
+    <svg class="i solid"><use href="#play" /></svg>
+  </button>
+  <div class="extra">
+    <input type="range" id="radio-volume" min="0" max="1" step="0.01" aria-label="Volume" />
+    <button id="radio-keep" class="icon" aria-label="In My Stations">
+      <svg class="i"><use href="#star" /></svg>
+    </button>
+    <button id="radio-close" class="icon" title="Stop and Close" aria-label="Stop and Close">
+      <svg class="i"><use href="#cross" /></svg>
+    </button>
+  </div>
+</section>

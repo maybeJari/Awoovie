@@ -1,0 +1,112 @@
+.station .art {
+  aspect-ratio: 1;
+}
+/* logos are often small and have any shape, some are white and some are black */
+.station .art img,
+#radio-art .art img {
+  object-fit: contain;
+  background: #bdb8cc;
+}
+.station .art img {
+  padding: 14%;
+}
+#radio-country {
+  max-width: 220px;
+}
+.station.on .art {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.station .kept {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #0c0a12d9;
+  color: #fff;
+}
+.station .kept svg {
+  width: 17px;
+  height: 17px;
+}
+.station .kept.on,
+#radio-keep.on {
+  color: var(--accent);
+}
+.station .kept.on svg,
+#radio-keep.on svg {
+  fill: currentColor;
+}
+#radio {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto auto;
+  gap: 14px;
+  align-items: center;
+  padding: 10px clamp(12px, 2vw, 28px);
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+#radio[hidden] {
+  display: none;
+}
+#radio-art .art {
+  width: 48px;
+  aspect-ratio: 1;
+  border-radius: 7px;
+}
+#radio-art .fallback {
+  padding: 12px;
+}
+#radio-art .fallback svg {
+  width: 24px;
+  height: 24px;
+}
+#radio .about {
+  display: grid;
+  line-height: 1.35;
+}
+#radio .about > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#radio .about span {
+  color: var(--dim);
+  font-size: 13px;
+}
+#radio .extra {
+  display: flex;
+  align-items: center;
+}
+#radio #radio-volume {
+  width: 90px;
+  --knob: var(--accent);
+  --rail: var(--line);
+}
+.has-radio main {
+  padding-bottom: 120px;
+}
+.has-radio #toast {
+  bottom: 100px;
+}
+@media (max-width: 700px) {
+  #radio {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  #radio #radio-volume {
+    display: none;
+  }
+  .has-radio #toast {
+    bottom: calc(150px + env(safe-area-inset-bottom));
+  }
+  .has-radio main {
+    padding-bottom: calc(170px + env(safe-area-inset-bottom));
+  }
+}
