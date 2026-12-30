@@ -196,6 +196,16 @@ addEventListener('pagehide', () => report('stop'));
 // what the computer or phone says is playing, other programs read that too. Its buttons work here as well.
 // Whoever plays last has it, Music and Radio take it back by themselves
 function mediaKeys() {
+  showPlaying(
+    'video',
+    now && {
+      kind: now.file.season === null ? 'movie' : 'episode',
+      title: now.title.title,
+      season: now.file.season,
+      episode: now.file.episode,
+      image: now.title.poster,
+    },
+  );
   if (!('mediaSession' in navigator)) return;
   const session = navigator.mediaSession,
     image = now?.title.poster;

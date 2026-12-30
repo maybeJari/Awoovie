@@ -350,6 +350,7 @@ function stopRadio() {
   if (!radio.paused) reportRadio('stop');
   silence();
   radio.on = null;
+  showPlaying('radio-sound', null);
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = null;
     navigator.mediaSession.setPositionState?.();
@@ -400,6 +401,7 @@ setInterval(() => !radio.paused && radio.since && reportRadio('on'), 20000);
 addEventListener('pagehide', () => !radio.paused && reportRadio('stop'));
 
 function mediaKeys(s) {
+  showPlaying('radio-sound', { kind: 'station', title: s.name, image: s.icon });
   if (!('mediaSession' in navigator)) return;
   navigator.mediaSession.metadata = new MediaMetadata({
     title: s.name,

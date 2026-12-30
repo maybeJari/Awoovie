@@ -24,7 +24,7 @@ WEBSITE = """
 NATIVE_HLS TYPES aboutLine active addPlugin address ask cameFromHere can checkStatus closeSheet
 convertersOf copy copyButton draw el episode everything field fileUrl fillGrid filter gb go group grow
 heading home hosted isAdmin jelly jobOf load now offline open ownTabs party placeKey play playable playerStop
-poster pretty progress route setStatus sharedLink showLoading showSheet shownTitle signIn stackForm stage
+poster pretty progress route setStatus sharedLink showLoading showPlaying showSheet shownTitle signIn stackForm stage
 status store sure tabShown tellPlugins thisPage titleMenu titles toast use video wake watch withLength
 """
 APP = """

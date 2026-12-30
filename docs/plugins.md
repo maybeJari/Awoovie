@@ -218,6 +218,39 @@ Put text from people in `textContent`, never in `innerHTML`.
 People can have the website on their own web hosting. Your tab is there too, but `web()` only answers while
 the PC is on.
 
+## What is playing, for browser extensions
+
+An extension such as [PreMiD](https://docs.premid.app/) can read what is on from the page. `<html>` always has
+`data-app="awoovie"`, whatever the address is. While something is open it also has `data-playing`, which is JSON:
+
+| Name | What it is |
+| --- | --- |
+| `player` | The id of the `<video>` or `<audio>`. Read `currentTime`, `duration` and `paused` from that. |
+| `kind` | `movie`, `episode`, `song` or `station` |
+| `title` | The movie, series, song or station |
+| `season`, `episode` | Numbers for an episode, `null` when unknown |
+| `artist`, `album` | For a song, may be empty |
+| `image` | Address of the poster, cover or station picture, or empty |
+
+```js
+const { data, el } = (() => {
+  const text = document.documentElement.dataset.playing;
+  const data = text ? JSON.parse(text) : null;
+  return { data, el: data && document.getElementById(data.player) };
+})();
+```
+
+`image` works without signing in, so Discord can show it. It opens that one picture for a week, never the video.
+It comes a moment after the rest, and stays empty when your server can't be reached from the internet. The
+address of your server is in it, and others may be able to see that.
+
+A module that works for everyone's server needs `allowURLOverrides` in its `metadata.json`, because each has
+another address.
+
+A station has no length, its `duration` is not a normal number. A plugin with a player of its own calls
+`showPlaying('id-of-the-player', { kind, title, image })` when it starts, and `showPlaying('id-of-the-player', null)`
+when it closes. That needs Awoovie 1.3.0.
+
 ## The app
 
 `app.js` gets the same as above, except `keepChoice`. It also has:

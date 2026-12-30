@@ -14,12 +14,14 @@ from website import hosting
 from video import media
 from core.pluginhost import Offline, Pass, Redirect, Reply, Request, host
 from website.services import front, website
-from core.settings import PUBLIC_FILES, RESOURCES, config
+from core.settings import PUBLIC_FILES, RESOURCES, SITE, config
 from video.streams import Busy, Moved
 from core.templates import login_page, signup_page, web_manifest
 
 COOKIE = "ms_session"
 MAX_FAILS, BLOCK_SECONDS = 5, 15 * 60
+# our own pictures by file, those from a Jellyfin by what they belong to
+PICTURE = re.compile(r"(?:posters|covers)/[0-9a-f]{16}\.(?:jpg|png|webp)|(?:poster|cover)/[0-9a-f]{16}")
 WRONG_SECONDS = 1.5  # how long a wrong sign-in takes
 
 
@@ -201,6 +203,20 @@ class Links:
                 return user, plugin
         return "", ""
 
+    def picture(self, name, user):
+        # for Discord and the like. It opens this picture only, never the video that goes with it
+        until = int(time.time()) + self.DAYS * 86400
+        return (
+            f"/stream/picture/{until}.{self._sign(f'/picture/{name}', user, until)}.{self._tag(user)}/{name}"
+        )
+
+    def picture_user(self, key, name):
+        m = re.fullmatch(r"(\d{1,12})\.([0-9a-f]{64})\.([\w.-]+)", key)
+        user = self._user_of(m[3]) if m else ""
+        if not m or int(m[1]) < time.time() or not self.password_mark(user):
+            return ""
+        return user if hmac.compare_digest(self._sign(f"/picture/{name}", user, int(m[1])), m[2]) else ""
+
     def iptv_key(self, user):
         return self._sign("iptv", user, 0)[:24]
 
@@ -304,7 +320,23 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
             same = public and self.headers.get("Host", "").lower() == public.lower()
             return front() if same and front() != website() else "/"
 
+        def _picture(self, path):
+            key, _, name = path.removeprefix("/stream/picture/").partition("/")
+            user = links.picture_user(key, name) if PICTURE.fullmatch(name) else ""
+            if not user:
+                return self._data(b"", "text/plain", 403)
+            kind, _, wanted = name.partition("/")
+            try:
+                if kind in ("poster", "cover"):
+                    return self._answer(actions.shared_file(wanted, user, kind, ""))
+                data = (SITE / name).read_bytes()
+            except (OSError, LookupError):
+                return self._data(b"", "text/plain", 404)
+            self._data(data, "image/" + name.rpartition(".")[2].replace("jpg", "jpeg"))
+
         def _stream(self, path):
+            if path.startswith("/stream/picture/"):
+                return self._picture(path)
             if path == "/stream/ready":
                 return self._reply(204 if actions.has_room() else 503)
             m = re.fullmatch(r"/stream/([\w.-]+)/([0-9a-f]{16})/([\w.]+)", path)
@@ -660,6 +692,14 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
                     url = actions.make_link(wanted, user, use if use in host.entries else "stream")
                 except LookupError as error:
                     return self._json(404, {"error": str(error)})
+                return self._json(200, {"url": url})
+            if path == "/web/picture":
+                wanted = self._query().get("of", "")
+                if not signed_in or not PICTURE.fullmatch(wanted):
+                    return self._json(400 if signed_in else 401, {"error": "Could not make a link"})
+                # nobody else can open an address of this PC
+                base = website() if config["tunnel_mode"] != "off" else ""
+                url = base and base + links.picture(wanted, sessions.user(self._token()))
                 return self._json(200, {"url": url})
             if path == "/web/stream":
                 if not signed_in:

@@ -220,6 +220,7 @@ function stopMusic() {
   music.at = -1;
   audio.pause();
   audio.removeAttribute('src');
+  showPlaying('audio', null);
   drawPlayer();
   markSong();
 }
@@ -341,7 +342,16 @@ $('tunes-volume').oninput = () => {
 // a video or the radio may have had these, so every start sets them again
 function songKeys() {
   const s = playingSong();
-  if (!s || !('mediaSession' in navigator)) return;
+  if (!s) return;
+  showPlaying('audio', {
+    kind: 'song',
+    id: s.id,
+    title: s.title,
+    artist: s.artist || s.band,
+    album: s.album,
+    image: s.cover,
+  });
+  if (!('mediaSession' in navigator)) return;
   navigator.mediaSession.metadata = new MediaMetadata({
     title: s.title,
     artist: s.artist || s.band,

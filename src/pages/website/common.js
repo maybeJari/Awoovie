@@ -40,6 +40,31 @@ async function ask(path, options) {
     }
   }
 }
+// what is on, in the page itself, for browser extensions like PreMiD. docs/plugins.md says what is in it.
+// player is the id of the <video> or <audio>, that knows the place and whether it is paused
+let playingIn = '';
+const pictures = new Map();
+function showPlaying(player, about) {
+  if (!about && playingIn !== player) return; // something else plays by now
+  playingIn = about ? player : '';
+  const { dataset } = document.documentElement;
+  if (!about) return delete dataset.playing;
+  const { id, image, ...rest } = about,
+    show = (image) => (dataset.playing = JSON.stringify({ player, ...rest, image }));
+  if (!image || /^https?:/.test(image)) return show(image || '');
+  // our own pictures need a sign-in, but there are links for just one of them
+  const name = image.replace('web/jellyfin/', '').replace(/^cover\/.*/, 'cover/' + id);
+  const mine = show(pictures.get(name) || '');
+  if (pictures.has(name)) return;
+  ask('web/picture?of=' + encodeURIComponent(name))
+    .then((r) => r.json())
+    .then(({ url }) => {
+      if (!url) return;
+      pictures.set(name, url);
+      if (dataset.playing === mine) show(url);
+    })
+    .catch(() => {});
+}
 const signIn = () => (location = hosted ? 'logout.php' : home + 'login');
 let titles = [],
   filter = 'all';
