@@ -393,6 +393,10 @@ The website tells your browser the title of the movie, episode, song or station.
 phones show it with their media controls, and programs that read those, like
 MagicChatbox for VRChat, can show it too. It works for what plays in a browser on that PC.
 
+The address of the website has `?awoovie` in it, so the PreMiD browser extension can find it and show on
+Discord what you play. If you don't use that, turn off "Let PreMiD Find the Website" under Web Page in
+Settings. The address is then plain again after people reload the page.
+
 ## Web page sign-in
 
 Uses the username and password from Settings. Changing your password signs

@@ -199,6 +199,7 @@ ADMIN_SETTINGS = {
     "use_gpu",
     "parallel",
     "show_pending",
+    "premid",
     "delete_days",
 }
 

@@ -874,6 +874,7 @@ const FIELDS = [
   'Web Page',
   ['site_name', 'Website Title'],
   ['show_pending', 'Show Unconverted Files', 'check'],
+  ['premid', 'Let PreMiD Find the Website (?awoovie in Its Address)', 'check'],
   ['tmdb_key', 'TMDB API Key (Best Posters)', 'password'],
   'Website Hosting',
   ['website_mode', 'Where the Website Runs', 'choice', HOSTING],

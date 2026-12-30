@@ -54,6 +54,7 @@ DEFAULTS = {
     "tmdb_key": "",
     "auto_convert": False,
     "show_pending": True,
+    "premid": True,  # ?awoovie in the address of the website, PreMiD finds it by that
     "local_network": False,
     "website_mode": "local",
     "hosted_url": "",

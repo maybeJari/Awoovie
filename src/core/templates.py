@@ -72,7 +72,8 @@ def start_page():
 
 
 def web_page(home, tabs, admin):
-    return render("website/web", host.page(), home=home, tabs=tabs, admin=admin)
+    premid = "yes" if config["premid"] else ""
+    return render("website/web", host.page(), home=home, tabs=tabs, admin=admin, premid=premid)
 
 
 def login_page(other, **values):

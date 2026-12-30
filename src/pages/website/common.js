@@ -44,9 +44,11 @@ async function ask(path, options) {
 // player is the id of the <video> or <audio>, that knows the place and whether it is paused
 let playingIn = '';
 const pictures = new Map();
-// PreMiD only looks at the address, and that is another one for every server. So all have ?awoovie in it
+// PreMiD only looks at the address, and that is another one for every server. So all have ?awoovie in it,
+// unless it is turned off in the settings
+const MARK = document.body.dataset.premid === 'yes' ? '?awoovie' : '';
 function markAddress() {
-  if (location.search !== '?awoovie') history.replaceState(history.state, '', '?awoovie' + location.hash);
+  if (location.search !== MARK) history.replaceState(history.state, '', location.pathname + MARK + location.hash);
 }
 markAddress();
 function showPlaying(player, about) {

@@ -244,7 +244,7 @@ const { data, el } = (() => {
 It comes a moment after the rest, and stays empty when your server can't be reached from the internet. The
 address of your server is in it, and others may be able to see that.
 
-The address of the page always has `?awoovie` in it. PreMiD looks at the address only, so this is how a module finds
+The address of the page has `?awoovie` in it, unless the owner turned that off in Settings. PreMiD looks at the address only, so this is how a module finds
 every server. For its `regExp`: `^https?[:][/][/][^/]+[/][^?#]*[?]awoovie`
 
 A station has no length, its `duration` is not a normal number. A plugin with a player of its own calls
