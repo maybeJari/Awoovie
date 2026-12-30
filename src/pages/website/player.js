@@ -192,6 +192,31 @@ setInterval(() => {
   sendPlaces();
 }, 20000);
 addEventListener('pagehide', () => report('stop'));
+
+// what the computer or phone says is playing, other programs read that too. Its buttons work here as well.
+// Whoever plays last has it, Music and Radio take it back by themselves
+function mediaKeys() {
+  if (!('mediaSession' in navigator)) return;
+  const session = navigator.mediaSession,
+    image = now?.title.poster;
+  session.metadata = !now
+    ? null
+    : new MediaMetadata({
+        title: [now.title.title, episode(now.file)].filter(Boolean).join(' · '),
+        artwork: image ? [{ src: new URL(image, home).href }] : [],
+      });
+  const press = (id) => (now && !$(id).hidden ? () => $(id).click() : null);
+  for (const [name, run] of Object.entries({
+    play: now && toggle,
+    pause: now && toggle,
+    previoustrack: press('prev'),
+    nexttrack: press('next'),
+    seekto: now && ((e) => seekTo(e.seekTime)),
+  }))
+    try {
+      session.setActionHandler(name, run);
+    } catch {} // not every browser knows them all
+}
 function playerStop() {
   hideUpNext();
   save();
@@ -205,6 +230,7 @@ function playerStop() {
   video.removeAttribute('src');
   video.replaceChildren();
   video.load();
+  mediaKeys();
   blobs.forEach(URL.revokeObjectURL);
   blobs = [];
 }
@@ -653,6 +679,7 @@ for (const name of ['waiting', 'loadstart', 'seeking'])
 for (const name of ['playing', 'canplay', 'seeked', 'error', 'emptied'])
   video.addEventListener(name, () => stage.classList.remove('loading'));
 video.addEventListener('error', wake);
+video.addEventListener('play', () => now && mediaKeys());
 
 stage.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') wake();

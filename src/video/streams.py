@@ -14,6 +14,8 @@ SECONDS = 4  # length of one piece
 AHEAD, KEEP = 8, 20  # pieces to make in advance, and to keep in memory
 IDLE = 60  # a stream nobody asks anything from ends after this
 QUIET = 120  # the log says a video stopped after this, a player often comes back for more
+# some players load minutes at once and are silent while they show them, but not longer than this
+LOADED = 600
 MAX_MBPS = 8
 TS_VIDEO, TS_TABLES = 0x100, (0, 0x1000)
 NOTHING = b"\x47\x1f\xff\x10" + b"\xff" * 184  # a ts packet that players ignore
@@ -433,7 +435,18 @@ class Streams:
             if drawn and not stream.drawn:
                 stream.late = drawn
             stream.viewers[viewer] = time.time()
+            self._note(self.logged[path, kind]["players"], viewer, number)
             return stream
+
+    @staticmethod
+    def _note(players, viewer, number):
+        # until when a player has something to show, if it began when it asked for its first piece
+        now = time.time()
+        first, last, lasts = players.get(viewer, (0, -9, 0))
+        if lasts < now or abs(number - last) > 2:  # it ran out, or skipped
+            first, last = now - number * SECONDS, number
+        last = max(last, number)
+        players[viewer] = first, last, first + (last + 1) * SECONDS
 
     def _end(self, stream):
         stream.close()
@@ -445,7 +458,7 @@ class Streams:
     def _log_playing(self, path, kind, gpu):
         if (path, kind) in self.logged:
             return
-        self.logged[path, kind] = {"since": time.time(), "until": 0}
+        self.logged[path, kind] = {"since": time.time(), "until": 0, "players": {}}
         using = gpu or "the processor"
         self.log(f"Playing {title(path)}", "watch", f"Converting it live with {using}", simple=kind == "ts")
 
@@ -453,7 +466,8 @@ class Streams:
         still = {(s.path, s.kind) for s in self.items}
         for path, kind in self.logged.keys() - still:
             said = self.logged[path, kind]
-            if time.time() - said["until"] < QUIET:
+            loaded = max((lasts for _, _, lasts in said["players"].values()), default=0)
+            if time.time() - max(said["until"], min(loaded, said["until"] + LOADED)) < QUIET:
                 continue
             del self.logged[path, kind]
             time_open = f"Was open for {spent(said['since'], said['until'])}"
@@ -493,6 +507,7 @@ class Streams:
     def stop(self, path, viewer):
         with self.lock:
             for stream in [s for s in self.items if s.path == path and viewer in s.viewers]:
+                self.logged[stream.path, stream.kind]["players"].pop(viewer, None)
                 self._leave(stream, viewer)
 
     def close_all(self):

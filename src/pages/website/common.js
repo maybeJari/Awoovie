@@ -25,6 +25,8 @@ async function ask(path, options) {
     const send = () => fetch(new URL(path, home), { credentials: 'include', ...options });
     r = await send();
     if (r.status === 401 && hosted && (await connected())) r = await send();
+    // unread answers fill up what a browser keeps for these, and then it refuses all that follow
+    if (options?.keepalive) r.clone().arrayBuffer().catch(() => {});
     return r;
   } finally {
     // the tunnel answers by itself when the pc is off

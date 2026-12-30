@@ -203,20 +203,12 @@ function playAt(at) {
   audio.play().catch(() => {});
   drawPlayer();
   markSong();
-  reportSong('on');
-  if (!('mediaSession' in navigator)) return;
-  navigator.mediaSession.metadata = new MediaMetadata({
-    title: s.title,
-    artist: s.artist || s.band,
-    album: s.album,
-    artwork: s.cover ? [{ src: new URL(s.cover, home).href, sizes: '420x420', type: 'image/jpeg' }] : [],
-  });
 }
 function nextSong(byItself) {
   if (byItself && music.repeat === 'one') return playAt(music.at);
   if (music.at + 1 < music.queue.length) return playAt(music.at + 1);
   if (music.repeat === 'all' && music.queue.length) return playAt(0);
-  if (byItself) audio.pause();
+  if (byItself) reportSong('stop');
 }
 function previousSong() {
   if (audio.currentTime > 4 || music.at < 1) audio.currentTime = 0;
@@ -237,7 +229,10 @@ function reportSong(state) {
   const body = JSON.stringify({ id: s.id, viewer: thisPage + 'm', state });
   ask('web/playing', { method: 'POST', headers: { 'X-Media': '1' }, body, keepalive: true }).catch(() => {});
 }
-setInterval(() => reportSong('on'), 20000);
+// a paused song is not playing, and between two songs it is never really paused
+setInterval(() => !audio.paused && !audio.error && reportSong('on'), 20000);
+audio.addEventListener('play', () => reportSong('on'));
+audio.addEventListener('pause', () => audio.paused && !audio.ended && reportSong('stop'));
 addEventListener('pagehide', () => reportSong('stop'));
 
 function drawPlayer() {
@@ -343,7 +338,16 @@ $('tunes-volume').oninput = () => {
   drawSongVolume();
   store.set('music-volume', audio.volume);
 };
-if ('mediaSession' in navigator)
+// a video or the radio may have had these, so every start sets them again
+function songKeys() {
+  const s = playingSong();
+  if (!s || !('mediaSession' in navigator)) return;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: s.title,
+    artist: s.artist || s.band,
+    album: s.album,
+    artwork: s.cover ? [{ src: new URL(s.cover, home).href, sizes: '420x420', type: 'image/jpeg' }] : [],
+  });
   for (const [name, run] of Object.entries({
     play: toggleMusic,
     pause: toggleMusic,
@@ -354,6 +358,8 @@ if ('mediaSession' in navigator)
     try {
       navigator.mediaSession.setActionHandler(name, run);
     } catch {} // not every browser knows them all
+}
+audio.addEventListener('play', songKeys);
 
 const musicMenu = () => [
   [audio.paused ? 'Play Music' : 'Pause Music', toggleMusic, !!playingSong()],

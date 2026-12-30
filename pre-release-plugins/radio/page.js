@@ -350,7 +350,10 @@ function stopRadio() {
   if (!radio.paused) reportRadio('stop');
   silence();
   radio.on = null;
-  if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = null;
+    navigator.mediaSession.setPositionState?.();
+  }
   drawRadioPlayer();
 }
 sound.onplaying = () => {
@@ -403,6 +406,8 @@ function mediaKeys(s) {
     artist: 'Radio',
     artwork: s.icon ? [{ src: s.icon }] : [],
   });
+  // Windows hears that a station is shorter than nothing, which other programs may not understand
+  if (navigator.userAgent.includes('Windows')) navigator.mediaSession.setPositionState?.({ duration: 0 });
   // Music has only one chance to set these, so they still work for it after this
   const press = () => (radio.on ? toggleRadio() : document.getElementById('tunes-toggle')?.click());
   for (const name of ['play', 'pause']) navigator.mediaSession.setActionHandler(name, press);

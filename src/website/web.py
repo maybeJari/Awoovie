@@ -224,7 +224,7 @@ class Viewers:
                     old["last"], old["left"] = time.time(), True
                 return
             if old and old["name"] != name:
-                self._gone(key, quiet=doing != "watching" and not old["left"])  # the next song says enough
+                self._gone(key, quiet=doing != "watching")  # the next song says enough
             if key not in self.items:
                 back = [k for k, i in self.items.items() if k[0] == user and i["left"] and i["name"] == name]
                 if back:

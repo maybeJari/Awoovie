@@ -384,7 +384,14 @@ their own types. Routine website uploads are only in the Detailed view. Click a 
 event type to hide or show it. The app and the Admin page each remember what you picked. On the web page
 a pause is not a stop. VRChat and TV apps do not tell, so there a minute without
 any request ends the conversion. A stop shows up in Logs a little later, up to two
-and a half minutes, so someone who comes right back is not listed again.
+and a half minutes, so someone who comes right back is not listed again. Players that
+load minutes ahead, like those on iPhones, count as watching until they have shown it all.
+
+## What Is Playing, in Other Programs
+
+The website tells your browser the title of the movie, episode, song or station. Windows and
+phones show it with their media controls, and programs that read those, like
+MagicChatbox for VRChat, can show it too. It works for what plays in a browser on that PC.
 
 ## Web page sign-in
 
