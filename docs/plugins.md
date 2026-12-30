@@ -244,8 +244,8 @@ const { data, el } = (() => {
 It comes a moment after the rest, and stays empty when your server can't be reached from the internet. The
 address of your server is in it, and others may be able to see that.
 
-A module that works for everyone's server needs `allowURLOverrides` in its `metadata.json`, because each has
-another address.
+The address of the page always has `?awoovie` in it. PreMiD looks at the address only, so this is how a module finds
+every server. For its `regExp`: `^https?[:][/][/][^/]+[/][^?#]*[?]awoovie`
 
 A station has no length, its `duration` is not a normal number. A plugin with a player of its own calls
 `showPlaying('id-of-the-player', { kind, title, image })` when it starts, and `showPlaying('id-of-the-player', null)`
