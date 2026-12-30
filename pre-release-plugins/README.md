@@ -33,7 +33,7 @@ settings in the app. The invite link of a watch party then opens a page where th
 
 - Everyone who gets the link can join, up to 20 guests in a party. Each party has its own link, which stops working
   when the party ends.
-- Guests only see what the party is watching, not the library. They can play, pause and skip, but not pick a video.
+- Guests only see what the party is watching, not the library. Only whoever started the party can play, pause and skip.
 - When everyone with an account has left, the party ends after two minutes.
 - Turning the setting off sends all guests away. Videos from a Jellyfin are not shown to them.
 
