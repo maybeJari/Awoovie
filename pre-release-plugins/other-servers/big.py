@@ -13,6 +13,7 @@ MOST_TITLES = 400_000
 FULL, NEWEST = 6 * 3600, 3600  # seconds between reading all titles, and only the newest ones
 OPENED = 10_000  # videos of opened titles that are remembered
 FRESH = 3600  # an opened title is read again after this
+FORMAT = 2  # raised when the titles have to be read again after an update
 FOLDER = DATA / "big-libraries"
 
 
@@ -50,6 +51,8 @@ class BigLibrary:
         except (OSError, ValueError, IndexError, TypeError):
             self.text, self.rows, about = b"", {}, {}
         self.done, self.read = bool(about.get("done")), about.get("read", 0)
+        if about.get("format") != FORMAT:
+            self.done, self.read = False, 0
         self.looked, self.version = self.read, about.get("version", "")
         for file in self.folder.glob("t-*.json"):
             found = read_json(file, {})
@@ -69,7 +72,10 @@ class BigLibrary:
             self.version = file_id(f"{time.time_ns()}")
         self.rows, self.text, self.done = dict(rows), text, done
         self.read = read or self.read
-        write_json(self.folder / "about.json", {"done": done, "read": self.read, "version": self.version})
+        write_json(
+            self.folder / "about.json",
+            {"done": done, "read": self.read, "version": self.version, "format": FORMAT},
+        )
 
     def for_hosting(self):
         # it is a big file to upload, once a day is enough

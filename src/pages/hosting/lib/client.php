@@ -424,13 +424,12 @@ function read_more($server)
             $answer = $page(1000, 'Genres,RecursiveItemCount');
             $rows = get($answer, 'Items', []);
             // only files know when they were added, so the first ones of a page tell it for all
-            foreach ($rows ? get($page(20, 'DateCreated'), 'Items', []) : [] as $raw) {
-                $when = (int) strtotime(get($raw, 'DateCreated', ''));
-                if ($when > 0) {
-                    $at['when'] = min($at['when'], $when);
-                    break;
-                }
+            // A Silo only knows it together with the files. The newest one, an old file can be in between
+            $dates = [0];
+            foreach ($rows ? get($page(20, 'DateCreated,MediaSources'), 'Items', []) : [] as $raw) {
+                $dates[] = (int) strtotime(get($raw, 'DateCreated', ''));
             }
+            $at['when'] = min($at['when'], max($dates) ?: $at['when']);
             $lines = '';
             foreach ($rows as $n => $raw) {
                 $series = $raw['Type'] === 'Series';
@@ -563,7 +562,8 @@ function anime_ids($server, $user)
 {
     $found = [];
     try {
-        $wanted = [['genres' => 'Anime'], ['tags' => 'anime']];
+        // a Silo does not know tags, and would answer with everything
+        $wanted = $server['kind'] === 'silo' ? [['genres' => 'Anime']] : [['genres' => 'Anime'], ['tags' => 'anime']];
         foreach (get(ask_jellyfin($server['address'], "/Users/$user/Views", $server['token']), 'Items', []) as $view) {
             if (stripos(get($view, 'Name', ''), 'anime') !== false) {
                 $wanted[] = ['parentId' => $view['Id']];

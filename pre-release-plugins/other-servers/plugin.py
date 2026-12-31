@@ -1,3 +1,4 @@
+import calendar
 import hashlib
 import html
 import http.client
@@ -287,7 +288,7 @@ def about_item(raw, kind):
 
 def added(text):
     try:
-        return max(0, int(time.mktime(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S"))))
+        return max(0, calendar.timegm(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S")))
     except (TypeError, ValueError, OverflowError):
         return 0
 
@@ -1114,7 +1115,9 @@ class Jellyfins(Plugin):
         try:
             path = f"/Users/{server['user']}/Views"
             views = ask_json(server["address"], self._home(server), path, token=server["token"])["Items"]
-            wanted = [{"genres": "Anime"}, {"tags": "anime"}]
+            wanted = [{"genres": "Anime"}]
+            if server["kind"] != "silo":  # it does not know tags, and would answer with everything
+                wanted.append({"tags": "anime"})
             wanted += [{"parentId": v["Id"]} for v in views if "anime" in v.get("Name", "").lower()]
             for query in wanted:
                 query = {
@@ -1181,8 +1184,9 @@ class Jellyfins(Plugin):
             raws = answer["Items"]
             if not raws:
                 return
-            dates = (added(raw.get("DateCreated")) for raw in page(20, "DateCreated")["Items"])
-            when = min(when, next((d for d in dates if d), when))
+            # a Silo only knows it together with the files. The newest one, an old file can be in between
+            dates = [added(raw.get("DateCreated")) for raw in page(20, "DateCreated,MediaSources")["Items"]]
+            when = min(when, max(dates, default=0) or when)
             yield [title_row(raw, anime, max(0, when - n)) for n, raw in enumerate(raws)]
             start += len(raws)
             when -= len(raws)
