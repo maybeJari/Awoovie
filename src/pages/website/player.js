@@ -653,13 +653,15 @@ function drawVolume() {
   $('volume').style.setProperty('--p', v * 100 + '%');
   use('muted', v ? 'sound' : 'mute');
 }
+function toggleSettings() {
+  party.close();
+  $('menu').classList.toggle('on');
+  wake();
+}
 function toggleSubs() {
   const tracks = [...video.textTracks],
     on = tracks.find((t) => t.mode === 'showing');
-  if (!tracks.length) {
-    $('menu').classList.add('on');
-    return wake();
-  }
+  if (!tracks.length) return toggleSettings(); // a file can be added there
   if (on) stage.lastTrack = on.label;
   pickTrack(on ? null : tracks.find((t) => t.label === stage.lastTrack) || tracks[0]);
   placeCues();
@@ -676,11 +678,7 @@ $('minus').onclick = () => jump(-10);
 $('plus').onclick = () => jump(10);
 $('ccbtn').onclick = toggleSubs;
 $('fullscreen').onclick = fullscreen;
-$('settings').onclick = () => {
-  party.close();
-  $('menu').classList.toggle('on');
-  wake();
-};
+$('settings').onclick = toggleSettings;
 $('pip').hidden = !document.pictureInPictureEnabled;
 $('pip').onclick = () =>
   (document.pictureInPictureElement
