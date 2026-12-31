@@ -146,7 +146,7 @@ function jellyfin_side($address, $silo, $name, $password)
 }
 
 // Asks a Silo for a video. What it hands out works for this one video and for a day, and has no key in it.
-function silo_play($server, $remote, $convert, $parts = 'ts')
+function silo_play($server, $remote, $convert, $parts = 'ts', $burn = null)
 {
     $most = $parts === 'mp4' ? 40000000 : 8000000; // browsers do better with a copy of the video
     $limit = function ($property, $value) {
@@ -170,7 +170,8 @@ function silo_play($server, $remote, $convert, $parts = 'ts')
         $server['token'],
         [
             'MediaSourceId' => $remote['media'],
-            'SubtitleStreamIndex' => -1,
+            'SubtitleStreamIndex' => $burn === null ? -1 : $burn,
+            'AlwaysBurnInSubtitleWhenTranscoding' => $burn !== null,
             'MaxStreamingBitrate' => $most,
             'MaxAudioChannels' => 2,
             'EnableDirectPlay' => !$convert,
@@ -182,7 +183,7 @@ function silo_play($server, $remote, $convert, $parts = 'ts')
                 'CodecProfiles' => [['Type' => 'Video', 'Codec' => 'h264', 'Conditions' => $limits]],
                 'SubtitleProfiles' => [['Format' => 'srt', 'Method' => 'External']],
             ],
-        ],
+        ] + ($convert && isset($remote['sound']) ? ['AudioStreamIndex' => $remote['sound']] : []),
     );
     if (!get($answer, 'PlaySessionId')) {
         throw new Problem('This Silo can\'t play this video');
@@ -190,10 +191,14 @@ function silo_play($server, $remote, $convert, $parts = 'ts')
     return $answer;
 }
 
-function silo_playlist($server, $remote, $parts)
+function silo_playlist($server, $remote, $parts, $burn = null)
 {
-    $source = get(get(silo_play($server, $remote, true, $parts), 'MediaSources', []), 0, []);
+    $source = get(get(silo_play($server, $remote, true, $parts, $burn), 'MediaSources', []), 0, []);
     $path = get($source, 'TranscodingUrl');
+    if (!$path && $burn !== null) {
+        // not every video can get subtitles in the picture there, it plays without them then
+        return silo_playlist($server, $remote, $parts);
+    }
     if (!$path) {
         throw new Problem('This Silo can\'t convert this video');
     }
@@ -264,6 +269,13 @@ function convert_item($server, $item)
     if (!$source || !$video || get($item, 'LocationType') === 'Virtual') {
         return null;
     }
+    // their numbers and languages, and whether the subtitles are text
+    $numbers = function ($s) {
+        return [get($s, 'Index'), lang_code(get($s, 'Language')), (bool) get($s, 'IsTextSubtitleStream')];
+    };
+    $full = array_filter($streams, function ($s) {
+        return get($s, 'Type') === 'Subtitle' && !get($s, 'IsForced');
+    });
     $audio = get($sounds, 0, []);
     foreach ($sounds as $s) {
         if (get($s, 'Index') === get($source, 'DefaultAudioStreamIndex', -1)) {
@@ -331,9 +343,69 @@ function convert_item($server, $item)
             'label' => implode(' ', array_filter($label)),
             'bytes' => $size,
         ],
-        'remote' => ['item' => $item['Id'], 'media' => $media, 'image' => $image],
+        'remote' => [
+            'item' => $item['Id'],
+            'media' => $media,
+            'image' => $image,
+            'sounds' => array_map($numbers, $sounds),
+            'usual' => get($source, 'DefaultAudioStreamIndex'),
+            'texts' => array_values(array_map($numbers, $full)),
+        ],
         'link' => $plain ? 'mp4' : 'm3u8',
     ];
+}
+
+// the audio and subtitles that the settings of the app choose, the same as look_of in plugin.py
+function with_look($server, $item)
+{
+    global $names;
+    $kind = $item['anime'] ? 'anime' : ($item['korean'] ? 'korean' : 'other');
+    $wanted = get(get($names, 'languages', []), $kind, ['audio' => '', 'subtitles' => '']);
+    $remote = $item['remote'];
+    $at = null;
+    $usual = get($remote['sounds'], 0, [null, 'und']);
+    foreach ($remote['sounds'] as $n => $sound) {
+        if ($at === null && $sound[1] === $wanted['audio']) {
+            $at = $n;
+        }
+        if ($sound[0] === $remote['usual']) {
+            $usual = $sound;
+        }
+    }
+    $spoken = $at === null ? $usual[1] : $wanted['audio'];
+    $text = null;
+    if ($wanted['subtitles'] && $wanted['subtitles'] !== $spoken) {
+        $fits = array_filter($remote['texts'], function ($t) use ($wanted) {
+            return in_array($t[1], [$wanted['subtitles'], 'und'], true);
+        });
+        usort($fits, function ($a, $b) {
+            return [$a[1] === 'und', !$a[2], $a[0]] <=> [$b[1] === 'und', !$b[2], $b[0]];
+        });
+        $text = get($fits, 0);
+    }
+    $item['spoken'] = $spoken;
+    $item['drawn'] = $text ? $wanted['subtitles'] : '';
+    $item['source']['other'] = (bool) $at;
+    $item['remote']['sound'] = $at === null ? null : $remote['sounds'][$at][0];
+    $item['remote']['burn'] = $text ? $text[0] : null;
+    if ($at && $server['direct'] === 'all') {
+        $item['link'] = 'm3u8';
+    }
+    return $item;
+}
+
+// a title of a big library as it is in its list, by its id there
+function title_row($id, $title)
+{
+    $file = titles_file($id);
+    $list = is_file($file) ? fopen($file, 'r') : null;
+    $start = '[' . json_encode($title) . ',';
+    while ($list && ($line = fgets($list)) !== false) {
+        if (strpos($line, $start) === 0) {
+            return json_decode($line, true) ?: [];
+        }
+    }
+    return [];
 }
 
 // what the window with details shows, from a movie or series
@@ -518,9 +590,13 @@ function open_title($id, $title, $series)
         return array_values($known);
     }
     $found = [];
+    $row = title_row($id, $title);
     foreach ($raws as $raw) {
         $item = convert_item($server, $raw + ['Type' => $series ? 'Episode' : 'Movie']);
         if ($item) {
+            $item['anime'] = (bool) get($row, 5);
+            $item['korean'] = $item['korean'] || get($row, 9);
+            $item = with_look($server, $item);
             $item['key'] = "$id|$title";
             $item['remote']['image'] = $title;
             $item['here'] = time();
@@ -547,7 +623,7 @@ function read_library($server, $user)
             $item['genres'] = $item['genres'] ?: get($genres, get($raw, 'SeriesId', ''), []);
             $item['anime'] = isset($anime[$item['remote']['image']]);
             $item['korean'] = $item['korean'] || isset($korean[get($raw, 'SeriesId', '')]);
-            $items[$item['url']] = $item;
+            $items[$item['url']] = with_look($server, $item);
         }
     }
     return $items;

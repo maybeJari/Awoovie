@@ -99,7 +99,7 @@ function languagesOf(f) {
 }
 // one answer for the whole title, or null when its files are different and each one has to say it
 function sharedLanguages(t) {
-  const found = t.files.filter((f) => !f.server && (f.converted || f.source)).map(languagesOf);
+  const found = t.files.filter((f) => f.converted || f.source).map(languagesOf);
   return found.every((l) => l.join() === found[0].join()) ? found[0] || [] : null;
 }
 function aboutBox(t) {
@@ -205,7 +205,7 @@ function subtitleLinks(f) {
 const bars = new Map();
 const aboutLine = (s) => about(s).replace(/While Playing$/, '$&.');
 function row(f, languages) {
-  if (f.server) return askPlugins('row', f) || el('div', { className: 'row', textContent: f.name });
+  if (f.server) return askPlugins('row', f, languages ? languagesOf(f).join(' · ') : '') || el('div', { className: 'row', textContent: f.name });
   const ep = episode(f) && episode(f) + ' · ',
     seen = progress(f),
     resume = seen > 0.01 && seen < 0.95 ? 'Continue' : 'Watch',

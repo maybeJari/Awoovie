@@ -21,12 +21,14 @@ from core.plugin_api import (
     Plugin,
     Reply,
     codec_name,
+    converts_live,
     file_id,
     has_hosting,
     hosted_link,
     hosting_sign,
     is_intro,
     lang_code,
+    languages_for,
     plays_directly,
     read_json,
     resolution,
@@ -213,7 +215,7 @@ def limit(value):
     return int(text)
 
 
-def silo_wants(item, convert, parts):
+def silo_wants(item, convert, parts, audio=None, burn=None):
     # tells a Silo what the player can play, it answers with an address for this one time
     video = {"Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac", "Protocol": "hls"}
     kinds = ("mp4", "ts") if parts == "mp4" else ("ts",)
@@ -222,7 +224,9 @@ def silo_wants(item, convert, parts):
     limits = [("VideoBitDepth", 8), ("VideoLevel", 42), ("Width", 1920)]
     return {
         "MediaSourceId": item["remote"]["media"],
-        "SubtitleStreamIndex": -1,
+        "SubtitleStreamIndex": -1 if burn is None else burn,
+        "AlwaysBurnInSubtitleWhenTranscoding": burn is not None,
+        **({} if audio is None else {"AudioStreamIndex": audio}),
         "MaxStreamingBitrate": most,
         "MaxAudioChannels": 2,
         "EnableDirectPlay": not convert,
@@ -302,6 +306,36 @@ def marked_intro(chapters):
     return None
 
 
+def look_of(item):
+    # which audio and subtitles the settings of the app choose for a video. text is for players that can't show
+    # subtitles by themselves, only when what people hear is another language
+    remote, wanted = item["remote"], languages_for(item["anime"], item.get("korean", False))
+    sounds, texts = remote.get("sounds") or [], remote.get("texts") or []
+    at = next((n for n, (_, language) in enumerate(sounds) if language == wanted["audio"]), None)
+    # without that language it is what the server would play
+    usual = next((s for s in sounds if s[0] == remote.get("usual")), (sounds or [[None, "und"]])[0])
+    spoken = wanted["audio"] if at is not None else usual[1]
+    text = None
+    if wanted["subtitles"] and wanted["subtitles"] != spoken:
+        fits = [t for t in texts if t[1] in (wanted["subtitles"], "und")]
+        text = min(fits, key=lambda t: (t[1] == "und", not t[2], t[0]), default=None)
+    return {
+        "audio": sounds[at][0] if at is not None else None,
+        "spoken": spoken,
+        # players take the first one when they get the file as it is
+        "other": bool(at),
+        "text": text,
+        "subtitles": wanted["subtitles"] if text else "",
+    }
+
+
+def with_look(item):
+    # the same for the website
+    look = look_of(item)
+    source = {**item["source"], "other": look["other"]}
+    return {**item, "spoken": look["spoken"], "drawn": look["subtitles"], "source": source}
+
+
 def convert_item(server, item):
     # same shape as the files in our own library
     source = (item.get("MediaSources") or [None])[0]
@@ -369,6 +403,14 @@ def convert_item(server, item):
             "item": item["Id"],
             "media": source.get("Id") or item["Id"],
             "image": item.get("SeriesId") if episode and item.get("SeriesId") else item["Id"],
+            # their numbers and languages, and whether the subtitles are text
+            "sounds": [[s.get("Index"), lang_code(s.get("Language"))] for s in sounds],
+            "usual": source.get("DefaultAudioStreamIndex"),
+            "texts": [
+                [s.get("Index"), lang_code(s.get("Language")), bool(s.get("IsTextSubtitleStream"))]
+                for s in streams
+                if s.get("Type") == "Subtitle" and not s.get("IsForced")
+            ],
         },
     }
 
@@ -475,8 +517,13 @@ class SharedFile:
         self.player = visitor() or "host"  # ffmpeg on this pc asks for everyone it converts for
         # who converts it, in the order they are tried. "host" is this pc
         self.order = CONVERTERS[self.server["convert"]]
-        # how a link to it ends, an mp4 that plays everywhere is sent as it is
-        self.name = "song" if song else "video.mp4" if plays_directly(self.item) else "index.m3u8"
+        # how a link to it ends, an mp4 that plays everywhere is sent as it is. Other audio than the first one, or
+        # subtitles in the picture, only come with converting
+        self.look = None if song else look_of(self.item)
+        plain = not song and plays_directly(self.item)
+        if plain and (self.look["other"] or self.look["text"]):
+            plain = not any(who != "host" or converts_live() for who in self.order)
+        self.name = "song" if song else "video.mp4" if plain else "index.m3u8"
 
     @property
     def source(self):
@@ -486,9 +533,11 @@ class SharedFile:
     def link(self):
         # one that works while this pc is off, or empty
         direct = self.server["direct"]
-        if not self.item or direct == "off" or self.name == "index.m3u8" and direct != "all":
+        if not self.item or direct == "off":
             return ""
         kind = "m3u8" if self.name == "index.m3u8" else "mp4"
+        if kind == "m3u8" and direct != "all":
+            return ""
         return hosted_link(self.server["id"], self.code, self.user, kind)
 
     def has_room(self, kind="stream"):
@@ -505,7 +554,9 @@ class SharedFile:
             raise Busy()
         name = KINDS[self.server["kind"]]
         self.plugin.log(f"Playing a {name} video", "watch", f"Converted by that {name}", simple=not asked)
-        return self.plugin.converting(self.found, parts)
+        # the website shows subtitles by itself
+        text = None if asked else self.look["text"]
+        return self.plugin.converting(self.found, parts, self.look["audio"], text and text[0])
 
     def file(self, what, span=""):
         # "file", "song", "poster", "cover" or the number of subtitles
@@ -702,7 +753,7 @@ class Jellyfins(Plugin):
 
     @staticmethod
     def _plain(item):
-        return {k: v for k, v in item.items() if k != "remote"}
+        return {k: v for k, v in with_look(item).items() if k != "remote"}
 
     def open_title(self, server, title):
         # its videos, from the server or as they were lately
@@ -983,10 +1034,14 @@ class Jellyfins(Plugin):
             if library:
                 shared = library.latest(ON_HOSTING)
             for code, item in sorted(shared.items()):
-                kind = "mp4" if plays_directly(item) else "m3u8" if server["direct"] == "all" else ""
+                look, all_kinds = look_of(item), server["direct"] == "all"
+                plain = plays_directly(item) and not (look["other"] and all_kinds)
+                kind = "mp4" if plain else "m3u8" if all_kinds else ""
                 if not kind:
                     continue
                 ids = item["remote"]
+                chosen = {"sound": look["audio"], "burn": look["text"] and look["text"][0]}
+                item = {**with_look(item), "remote": {**ids, **chosen}}
                 base = f"{server['address']}/Videos/{ids['item']}/{ids['media']}/Subtitles"
                 image = f"{server['address']}/Items/{ids['image']}/Images/Primary?maxWidth=500&quality=85"
                 subs = [{**s, "url": f"{base}/{s['number']}/0/Stream.srt"} for s in item["subs"]]
@@ -1460,7 +1515,8 @@ class Jellyfins(Plugin):
     def mark_of(self, user):
         # changes with everything this person sees
         servers = self._shown(user)
-        state = [servers, [self.versions.get(s["id"]) for s in servers], has_hosting()]
+        languages = [languages_for(), languages_for(anime=True), languages_for(korean=True)]
+        state = [servers, [self.versions.get(s["id"]) for s in servers], has_hosting(), languages]
         return hashlib.md5(json.dumps(state).encode()).hexdigest()
 
     def catalogue(self, user):
@@ -1594,12 +1650,17 @@ class Jellyfins(Plugin):
         self.check()
         return self.online.get(server["id"]) is not False
 
-    def _silo_playlist(self, server, item, parts):
+    def _silo_playlist(self, server, item, parts, audio, burn):
         # what it hands out works for this one video and for a day, and has no key in it
         path = f"/Items/{urllib.parse.quote(item['remote']['item'], safe='')}/PlaybackInfo"
-        home, wanted = self._home(server), silo_wants(item, True, parts)
-        answer = ask_json(server["address"], home, path, server["token"], wanted, patience=30)
-        path = next((s.get("TranscodingUrl") for s in answer.get("MediaSources") or []), None)
+        home, asked, path = self._home(server), path, None
+        # not every video can get subtitles in the picture there, it plays without them then
+        for text in dict.fromkeys((burn, None)):
+            wanted = silo_wants(item, True, parts, audio, text)
+            answer = ask_json(server["address"], home, asked, server["token"], wanted, patience=30)
+            path = next((s.get("TranscodingUrl") for s in answer.get("MediaSources") or []), None)
+            if path:
+                break
         if not path:
             raise LookupError("This Silo can't convert this video")
         with ask(server["address"], home, path, patience=60) as response:
@@ -1607,12 +1668,12 @@ class Jellyfins(Plugin):
                 raise RuntimeError(f"The Silo could not convert this video (it answered {response.status})")
             return whole_addresses(response.read(5_000_000).decode("utf-8", "replace"), server["address"])
 
-    def converting(self, found, parts):
+    def converting(self, found, parts, audio=None, burn=None):
         # a playlist that lets the server convert, players then talk to it directly
         server, item = found
         if server["kind"] == "silo":
             try:
-                return self._silo_playlist(server, item, parts)
+                return self._silo_playlist(server, item, parts, audio, burn)
             except (Offline, ValueError, http.client.HTTPException) as error:
                 raise RuntimeError(str(error)) from None
         play = secrets.token_hex(16)
@@ -1632,9 +1693,45 @@ class Jellyfins(Plugin):
             "h264-videobitdepth": 8,
             "ApiKey": server["token"],
         }
+        if audio is not None:
+            query["AudioStreamIndex"] = audio
+        if burn is not None:
+            query.update(SubtitleStreamIndex=burn, SubtitleMethod="Encode")
         video = f"{server['address']}/Videos/{urllib.parse.quote(item['remote']['item'], safe='')}"
         address = f"{video}/main.m3u8?{urllib.parse.urlencode(query)}"
         return f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8192000\n{address}\n"
+
+    def _by_address(self, address):
+        m = re.search(r"/jellyfin/([\w-]+)/([0-9a-f]{16})$", address)
+        return self.by_internal(m[1], m[2]) if m else None
+
+    def look_of(self, address):
+        # this pc converts it
+        found = self._by_address(address)
+        look = found and look_of(found[1])
+        return look and {"audio": look["spoken"], "subtitles": look["subtitles"]}
+
+    def link_subtitles(self, address):
+        # a copy of the ones to draw, pictures are taken from the video itself
+        found = self._by_address(address)
+        text = found and look_of(found[1])["text"]
+        if not text or not text[2]:
+            return []
+        folder = self.data / "subtitles"
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.iterdir():
+            if time.time() - old.stat().st_mtime > 86400:
+                old.unlink(missing_ok=True)
+        file = folder / f"{found[1]['url']}-{text[0]}.srt"
+        if not file.is_file():
+            with self.open(found, str(text[0])) as response:
+                if response.status != 200:
+                    raise Offline(f"The subtitles could not be loaded ({response.status})")
+                content = response.read(10_000_000)
+            temp = file.with_suffix(".tmp")
+            temp.write_bytes(content)
+            temp.replace(file)
+        return [(file, text[1])]
 
     def by_internal(self, secret, code):
         if not secrets.compare_digest(secret.encode(), self.secret.encode()):

@@ -41,6 +41,7 @@ __all__ = [
     "hosting_sign",
     "is_intro",
     "lang_code",
+    "languages_for",
     "languages_of",
     "library_items",
     "mark_opened",
@@ -298,6 +299,12 @@ def gpu_encoder(quality):
     return converter.gpu_encoder(config["ffmpeg"], quality) if config["use_gpu"] else ("", [])
 
 
+def languages_for(anime=False, korean=False):
+    # {"audio": "ja", "subtitles": "en"} for a title from somewhere else, as the owner has it in Settings.
+    # Empty when any will do
+    return library.languages_for(anime, korean)
+
+
 def play_settings(path, kind):
     # the languages the owner wants for this file. kind is m4s for the website, which can show subtitles by itself.
     # The ones in "subtitles" are for in the picture, when the audio is in another language
@@ -307,6 +314,8 @@ def play_settings(path, kind):
 
 def subtitle_files(path):
     # the files with subtitles that belong to this video, as (path, language). The ones next to it come first
+    if path.startswith("http://"):
+        return [(Path(file), language) for file, language in host.ask("link_subtitles", path) or []]
     ours = Path(config["media_dir"]) / "Captions"
     found = []
     for file in ours.iterdir() if ours.is_dir() else []:

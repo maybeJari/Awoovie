@@ -220,6 +220,16 @@ class Plugin:
         #   playing(path), busy()               whether it converts this one, or anything
         return None
 
+    # ---- for a plugin that brings videos from another server, address is the source of its video()
+
+    def look_of(self, address):
+        # {"audio": "ko", "subtitles": "en"}, the languages it plays in. The subtitles are for in the picture
+        return None
+
+    def link_subtitles(self, address):
+        # files on this pc with subtitles for it, as [(path, language)]
+        return []
+
     # ---- things to fill in for plugins that sort the library
 
     def shows_item(self, item):

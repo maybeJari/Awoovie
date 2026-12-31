@@ -146,6 +146,10 @@ def accounts_php():
     )
 
 
+def languages_for(anime=False, korean=False):
+    return {"audio": "", "subtitles": ""}  # library.py gives the real one
+
+
 def php_data(data):
     # as php, so opening the file in a browser shows nothing
     text = json.dumps(data)
@@ -191,7 +195,13 @@ def files():
     texts["private/jellyfin.php"] = php_data(servers)
     texts["private/local.php"] = php_data({"home": home.rstrip("/"), "items": local()})
     texts["private/control.php"] = php_data(control())
-    texts["private/names.php"] = php_data({"langs": media.LANGS, "codecs": media.CODEC_NAMES})
+    languages = {
+        "other": languages_for(),
+        "anime": languages_for(anime=True),
+        "korean": languages_for(korean=True),
+    }
+    names = {"langs": media.LANGS, "codecs": media.CODEC_NAMES, "languages": languages}
+    texts["private/names.php"] = php_data(names)
     found = {name: text.encode() for name, text in texts.items()}
     pages = RESOURCES / "hosting"
     for file in sorted(pages.rglob("*.php")):

@@ -130,12 +130,16 @@ Settings has the languages that videos start with:
 - "Preferred Subtitles" is for everything too, and is English. Empty means the language of the visitor's browser,
   and English for anime and Korean titles. Someone who picked other subtitles in the player keeps those.
 
+Videos from other servers follow these settings too. Players that can't show subtitles by themselves, like the ones in
+VRChat, get them in the picture. For that, and for audio that is not the first in the file, the video has to be
+converted while it plays, by whoever the owner of that server chose.
+
 The window with the details of a movie or series shows both. Videos that are already converted keep the audio
 they have. To change it, delete them and convert them again.
 
 When an original is converted while it plays and the audio is in another language than the preferred subtitles,
-those are drawn into the picture. The first time that can take a few minutes for a big file, because all of it has to be read once. The video starts
-without them then, and they appear as soon as they are ready.
+those are drawn into the picture. The first time that can take a few minutes for a big file, because all of it
+has to be read once. The video starts without them then, and they appear as soon as they are ready.
 
 Picture subtitles (Blu-ray PGS / DVD) cannot become .srt. Use "Burn Subtitles into Picture".
 For files you converted earlier, select them and press Convert: the video is

@@ -34,6 +34,15 @@ def best_track(tracks, wanted):
     return min((t for t in known if language(t[1]) in (wanted, "und")), key=order, default=None)
 
 
+def shared(path):
+    # a video from the server of someone, there is no file of it here
+    return path.startswith("http://")
+
+
+def key_of(path, wanted):
+    return file_id(f"{path}|{0 if shared(path) else os.path.getmtime(path)}|{wanted}")
+
+
 class Job:
     def __init__(self):
         self.started, self.done, self.found = time.time(), threading.Event(), None
@@ -47,9 +56,9 @@ class Drawn:
     def of(self, path, info, wanted):
         # {"picture": track} for pictures, {"folder": ...} with subs.ass and fonts for text.
         # None without any, and while they are not ready yet
-        if not wanted or path.startswith("http://"):
+        if not wanted:
             return None
-        key = file_id(f"{path}|{os.path.getmtime(path)}|{wanted}")
+        key = key_of(path, wanted)
         job = self._job(key, path, info, wanted)
         job.done.wait(max(0, job.started + PATIENCE - time.time()))
         found = job.found
@@ -65,8 +74,8 @@ class Drawn:
         return found
 
     def soon(self, path, info, wanted):
-        if wanted and not path.startswith("http://"):
-            self._job(file_id(f"{path}|{os.path.getmtime(path)}|{wanted}"), path, info, wanted)
+        if wanted:
+            self._job(key_of(path, wanted), path, info, wanted)
 
     def _job(self, key, path, info, wanted):
         with self.lock:
@@ -77,15 +86,20 @@ class Drawn:
 
     def _work(self, job, key, path, info, wanted):
         try:
-            job.found = self._find(Path(path), info, wanted, self.folder / key)
+            job.found = self._find(path, info, wanted, self.folder / key)
         except (OSError, RuntimeError) as error:
-            self.log(f"Could not get the subtitles of {os.path.basename(path)}", "warning", error)
+            name = "a shared video" if shared(path) else os.path.basename(path)
+            self.log(f"Could not get the subtitles of {name}", "warning", error)
         finally:
             job.done.set()
 
     def _find(self, path, info, wanted, folder):
         tracks = [s for s in info["streams"] if s["codec_type"] == "subtitle"]
-        found = best_track(list(enumerate(tracks)), wanted)
+        numbered = list(enumerate(tracks))
+        if shared(path):
+            # its server gives the text by itself, taking it out would load the whole video
+            numbered = [t for t in numbered if t[1].get("codec_name") in IMAGE_SUBS]
+        found = best_track(numbered, wanted)
         beside = None
         if not found or language(found[1]) != wanted:
             beside = self._beside(path, wanted)

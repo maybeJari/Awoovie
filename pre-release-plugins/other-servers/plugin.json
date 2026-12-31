@@ -1,11 +1,11 @@
 {
   "id": "other-servers",
   "name": "Other Servers",
-  "version": "1.2.0-pre_release.4",
+  "version": "1.2.0-pre_release.5",
   "author": "Awoovie",
   "description": "Lets accounts add their own Jellyfin or Silo and choose who may watch it.",
   "github": "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins/other-servers",
-  "app": "1.3.0-pre_release.2",
+  "app": "1.3.0-pre_release.3",
   "tab": {
     "place": "more",
     "order": 60

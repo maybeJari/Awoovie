@@ -127,6 +127,8 @@ class Guestbook(Plugin):
 | `badge()` | How many things wait for the owner |
 | `routes()` | Folders with files to send, see below |
 | `transcoder()` | For a plugin that converts videos while they play. [pluginhost.py](../src/core/pluginhost.py) says what it has to give back, and [Online Converter](../pre-release-plugins/converter) is an example. |
+| `look_of(address)` | For videos your plugin links to on another server: the languages one plays in, like `{'audio': 'ko', 'subtitles': 'en'}`. `languages_for(anime, korean)` gives what the owner chose in Settings. |
+| `link_subtitles(address)` | The subtitle files on this PC for such a video, as `[(path, language)]` |
 | `account_removed(user)`, `account_renamed(old, new)` | Clean up or move what you keep about someone |
 
 ### Answering the website

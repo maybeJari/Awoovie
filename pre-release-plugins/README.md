@@ -37,7 +37,7 @@ plugins can do it in another way. Its settings have two ways, which can be used 
 - "Transcode in the Viewer's Browser" can be before this server, when this server can't (it is off or full), or never.
   The picture stays as it is and only the sound is made new, from AC3, EAC3, DTS, TrueHD and others. The browser gets
   the whole original, so this takes more upload. When a browser can't do it, this server does.
-- It needs Awoovie 1.3.0-pre_release.2. What is in its folder `browser` comes from
+- It needs Awoovie 1.3.0-pre_release.3. What is in its folder `browser` comes from
   [Mediabunny](https://mediabunny.dev), see the [licenses](converter/browser/README.md).
 
 **Watch Together** can also let people in who have no account. Turn on "Invite Links Work Without an Account" in its
@@ -68,7 +68,8 @@ has the Korean titles from those.
 each kind of server. Everything people added stays. Under My Servers on the website, each owner can limit how many
 streams and conversions run on their server at the same time. The [guide](../docs/guide.md#other-servers) has more.
 
-- It needs Awoovie 1.3.0-pre_release.2.
+- It needs Awoovie 1.3.0-pre_release.3.
+- Videos use the languages for audio and subtitles from Settings, like your own. VRChat gets the subtitles in the picture.
 - A Silo also plays in VRChat, and while the host is off with your own web hosting. It has no music.
 
 - A Silo can be added with the address of its website, its CDN one or the one for Jellyfin apps.

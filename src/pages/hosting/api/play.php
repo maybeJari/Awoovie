@@ -67,13 +67,15 @@ if (preg_match('/^(\d{1,4})\.srt$/', $file, $m)) {
         http_response_code(503);
         exit();
     }
-    $list = $who !== 'host' && $silo ? silo_playlist($server, $remote, $parts) : '';
+    // the website shows subtitles by itself, other players can't
+    $burn = $page ? null : get($remote, 'burn');
+    $list = $who !== 'host' && $silo ? silo_playlist($server, $remote, $parts, $burn) : '';
     header('Content-Type: application/vnd.apple.mpegurl');
     if ($list) {
         exit($list);
     }
     echo "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8192000\n";
-    echo $who === 'host' ? host_address($code, $user) : jellyfin_address($server, $video, $remote, $parts);
+    echo $who === 'host' ? host_address($code, $user) : jellyfin_address($server, $video, $remote, $parts, $burn);
     echo "\n";
 }
 
@@ -109,9 +111,10 @@ function host_address($code, $user)
     return "{$site['home']}/stream/$until.$signature." . tag($user) . "/$code/index.m3u8?only=host";
 }
 
-function jellyfin_address($server, $video, $remote, $parts)
+function jellyfin_address($server, $video, $remote, $parts, $burn = null)
 {
     $play = bin2hex(random_bytes(16));
+    // null leaves it out
     $query = http_build_query([
         'MediaSourceId' => $remote['media'],
         'DeviceId' => $play,
@@ -127,6 +130,9 @@ function jellyfin_address($server, $video, $remote, $parts)
         'h264-level' => 42,
         'h264-videobitdepth' => 8,
         'ApiKey' => $server['token'],
+        'AudioStreamIndex' => get($remote, 'sound'),
+        'SubtitleStreamIndex' => $burn,
+        'SubtitleMethod' => $burn === null ? null : 'Encode',
     ]);
     return "$video/main.m3u8?$query";
 }

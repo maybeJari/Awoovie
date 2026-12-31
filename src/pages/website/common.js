@@ -215,9 +215,10 @@ function silent(s) {
   if (codec) return !can(`audio/mp4; codecs="${codec}"`);
   return !!s.audio && !['aac', 'mp3', 'opus', 'vorbis', 'flac'].includes(s.audio);
 }
+// other means that another audio track than the first one is wanted, players only take that one by themselves
 const about = (s) =>
   s.label +
-  (!blocked(s) && !silent(s)
+  (!blocked(s) && !silent(s) && !(s.other && convertersOf({ source: s }).length)
     ? ''
     : convertersOf({ source: s }).length
       ? ', Converted While Playing'

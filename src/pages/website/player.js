@@ -185,7 +185,7 @@ async function setSource(at) {
     video.src = url;
   } else if (
     file.link ||
-    (original && convertersOf(file).length && (now.convert || blocked(file.source) || silent(file.source)))
+    (original && convertersOf(file).length && (now.convert || file.source.other || blocked(file.source) || silent(file.source)))
   )
     return convertLive(at);
   else video.src = original ? new URL(file.source.url, home).href : fileUrl(file);
@@ -325,11 +325,11 @@ async function play(title, file, original) {
   file.subs.forEach((s, i) => {
     if (texts[i]) addTrack(s.label, texts[i]);
   });
+  // phones that need another kind of stream get the ones of other servers in the picture
+  const inPicture = NATIVE_HLS && file.server && file.drawn && convertersOf(file)[now.tried] === 'host';
   const tracks = [...video.textTracks],
-    first = usualSub(
-      file,
-      tracks.map((t) => t.label),
-    );
+    labels = tracks.map((t) => t.label),
+    first = inPicture ? '' : usualSub(file, labels);
   showTrack(tracks.find((t) => t.label === first) || null);
   now.ready = performance.now();
   drawSubs();

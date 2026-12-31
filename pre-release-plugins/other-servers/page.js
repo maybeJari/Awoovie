@@ -234,7 +234,7 @@ async function copyJellyfinSubtitle(f, s) {
     toast(e.message);
   }
 }
-function jellyfinRow(f) {
+function jellyfinRow(f, spoken) {
   const seen = progress(f);
   const info = el(
     'div',
@@ -244,6 +244,7 @@ function jellyfinRow(f) {
       className: 'meta',
       textContent: `${withLength(f)} · ${f.link ? f.source.label : aboutLine(f.source)}`,
     }),
+    ...(spoken ? [el('div', { className: 'meta', textContent: spoken })] : []),
     ...(seen ? [el('div', { className: 'seen' }, el('i', { style: `width:${seen * 100}%` }))] : []),
   );
   const pick = el(

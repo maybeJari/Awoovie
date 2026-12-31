@@ -233,6 +233,17 @@ def languages(item, path):
     return {"spoken": spoken, "captions": captions, "drawn": drawn}
 
 
+def languages_for(anime=False, korean=False):
+    # what the settings say about a title that a plugin brings along, empty when they leave it open
+    kind = "anime_audio" if anime else "korean_audio" if korean else "audio_language"
+    audio = media.lang_code(config[kind] or config["audio_language"]).replace("und", "")
+    own = SUBTITLES if anime or korean else ""
+    return {"audio": audio, "subtitles": preferred_subtitles() or own}
+
+
+hosting.languages_for = languages_for
+
+
 def for_file(cfg, path):
     if latest["lists"] is None:
         refresh()
@@ -242,6 +253,11 @@ def for_file(cfg, path):
 def look_of(cfg, path, kind):
     # the settings for playing it live, and the language of subtitles to draw into the picture. The website
     # shows the ones of converted files by itself.
+    if path.startswith("http://"):
+        # from the server of someone, the plugin that has it knows more. Those have files with subtitles too
+        found = host.ask("look_of", path) or {"audio": "", "subtitles": ""}
+        audio = found["audio"] or cfg["audio_language"]
+        return {**cfg, "audio_language": audio}, "" if kind == "m4s" else found["subtitles"]
     cfg = for_file(cfg, path)
     return cfg, "" if kind == "m4s" and path in captioned else subtitles_of(path)
 
