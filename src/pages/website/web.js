@@ -56,15 +56,23 @@ function heading(title, url, sub, ...actions) {
     close,
   );
 }
-// how many episodes and how long they are, or the year and length of a movie
+// how many seasons and episodes, or the year and length of a movie
+const seasonsOf = (t) => new Set(t.files.map((f) => f.season).filter(Boolean)).size || t.seasons;
 function aboutTitle(t) {
+  if (t.kind !== 'tv') return [t.year || 'Movie', lengthOf(t)].filter(Boolean).join(' · ');
+  const seasons = seasonsOf(t),
+    episodes = t.files.length || t.count;
+  const parts = [seasons && count(seasons, 'Season'), episodes && count(episodes, 'Episode')];
+  return parts.filter(Boolean).join(' · ') || 'Series';
+}
+// how long a movie or an episode is
+function lengthOf(t) {
   const known = t.files.map((f) => f.length || 0).filter(Boolean);
-  if (t.kind !== 'tv') return [t.year || 'Movie', lasts(Math.max(0, ...known))].filter(Boolean).join(' · ');
-  const all = t.files.length || t.count;
-  if (!known.length) return all ? count(all, 'Episode') : 'Series';
+  if (t.kind !== 'tv') return lasts(Math.max(0, ...known));
+  if (!known.length) return '';
   known.sort((a, b) => a - b);
   // the middle one, so a long finale does not count for all of them
-  return `${count(all, 'Episode')} · ${lasts(known[Math.floor(known.length / 2)])}${t.files.length > 1 ? ' Each' : ''}`;
+  return lasts(known[Math.floor(known.length / 2)]) + (t.files.length > 1 ? ' Each' : '');
 }
 const count = (n, name) => `${n} ${name}${n === 1 ? '' : 's'}`;
 // ---- description, ratings and the rest above the files, asked for when someone opens a title
@@ -89,7 +97,7 @@ function aboutBox(t) {
     tv = t.kind === 'tv',
     from = about.from || t.year || '';
   const until = !tv || !from ? '' : about.going ? '–' : about.to && about.to !== from ? '–' + about.to : '';
-  const seasons = new Set(t.files.map((f) => f.season).filter(Boolean)).size;
+  const seasons = seasonsOf(t);
   const facts = [
     from && from + until,
     about.age,
@@ -121,9 +129,8 @@ function aboutBox(t) {
 }
 // under the name: what it is, who made it and how long it is
 function kindOf(t) {
-  const network = abouts.get(t.key)?.network,
-    length = aboutTitle(t).split(' · ')[1];
-  return [t.kind === 'tv' ? 'Series' : 'Movie', network, length].filter(Boolean).join(' · ');
+  const network = abouts.get(t.key)?.network;
+  return [t.kind === 'tv' ? 'Series' : 'Movie', network, lengthOf(t)].filter(Boolean).join(' · ');
 }
 function open(t) {
   shownTitle = t.key;

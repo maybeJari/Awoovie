@@ -59,7 +59,7 @@ function bigTitles(s, text) {
   const same = new Map(), // titles with the same genres share one list
     anime = plugins.has('anime');
   const rows = JSON.parse(`[${text.trimEnd().replaceAll('\n', ',')}]`);
-  return rows.map(([id, title, year, tv, genres, isAnime, added, amount]) => {
+  return rows.map(([id, title, year, tv, genres, isAnime, added, amount, seasons = 0]) => {
     const names = genres.join('|'),
       key = `${s.id}|${id}`;
     if (!same.has(names)) same.set(names, genres);
@@ -76,6 +76,7 @@ function bigTitles(s, text) {
       genres: same.get(names),
       added,
       count: amount,
+      seasons,
       files: opened.get(key)?.files || [],
       closed: !opened.has(key),
     };

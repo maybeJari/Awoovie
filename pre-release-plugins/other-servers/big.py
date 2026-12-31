@@ -13,22 +13,29 @@ MOST_TITLES = 400_000
 FULL, NEWEST = 6 * 3600, 3600  # seconds between reading all titles, and only the newest ones
 OPENED = 10_000  # videos of opened titles that are remembered
 FRESH = 3600  # an opened title is read again after this
-FORMAT = 2  # raised when the titles have to be read again after an update
+FORMAT = 4  # raised when the titles have to be read again after an update
 FOLDER = DATA / "big-libraries"
 
 
-def title_row(raw, anime, added):
+def title_row(raw, anime, added, watched):
     # what the cards and filters of the website need, as short as possible
-    genres = raw.get("Genres") or []
+    genres, series = raw.get("Genres") or [], raw["Type"] == "Series"
+    seasons = raw.get("SeasonCount") or raw.get("ChildCount") or 0
+    episodes = raw.get("RecursiveItemCount") or 0
+    if raw.get("SeasonCount"):
+        # a Silo has the seasons there as well, but it says how many episodes this account has not seen
+        left = (raw.get("UserData") or {}).get("UnplayedItemCount") or 0
+        episodes = left + watched.get(raw["Id"], 0)
     return [
         raw["Id"],
         raw.get("Name") or "Untitled",
         raw.get("ProductionYear") or 0,
-        1 if raw["Type"] == "Series" else 0,
+        1 if series else 0,
         genres,
         1 if raw["Id"] in anime or "Anime" in genres else 0,
         added,
-        raw.get("RecursiveItemCount") or 0 if raw["Type"] == "Series" else 1,
+        episodes if series else 1,
+        seasons if series else 0,
     ]
 
 

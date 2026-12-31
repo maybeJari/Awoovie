@@ -1163,6 +1163,27 @@ class Jellyfins(Plugin):
         # it doesn't go back and forth around the limit
         return total > (BIG // 2 if server["id"] in self.big else BIG)
 
+    def _watched(self, server):
+        # how many episodes of each series this account has seen, a Silo leaves those out of its numbers
+        query = {
+            "userId": server["user"],
+            "recursive": "true",
+            "includeItemTypes": "Episode",
+            "isPlayed": "true",
+            "enableTotalRecordCount": "true",
+        }
+        found = {}
+        try:
+            for page, total in self._pages(server, "/Items", query, TITLES):
+                if total > MOST:
+                    return {}  # it answers with every episode, seen or not
+                for raw in page:
+                    if (raw.get("UserData") or {}).get("Played") and raw.get("SeriesId"):
+                        found[raw["SeriesId"]] = found.get(raw["SeriesId"], 0) + 1
+        except (Offline, ValueError, KeyError, OSError, http.client.HTTPException):
+            pass  # only the numbers on the cards are lower then
+        return found
+
     def _title_pages(self, server, anime):
         # the newest first. Only files know when they were added, so the first ones of a page tell it for all
         query = {
@@ -1174,20 +1195,21 @@ class Jellyfins(Plugin):
             "enableTotalRecordCount": "true",
         }
         start, when = 0, int(time.time())
+        watched = self._watched(server) if server["kind"] == "silo" else {}
         while start < MOST_TITLES:
 
             def page(size, fields):
                 asked = {**query, "startIndex": start, "limit": size, "fields": fields}
                 return self._patiently(server, "/Items?" + urllib.parse.urlencode(asked))
 
-            answer = page(TITLES, "Genres,RecursiveItemCount")
+            answer = page(TITLES, "Genres,RecursiveItemCount,ChildCount")
             raws = answer["Items"]
             if not raws:
                 return
             # a Silo only knows it together with the files. The newest one, an old file can be in between
             dates = [added(raw.get("DateCreated")) for raw in page(20, "DateCreated,MediaSources")["Items"]]
             when = min(when, max(dates, default=0) or when)
-            yield [title_row(raw, anime, max(0, when - n)) for n, raw in enumerate(raws)]
+            yield [title_row(raw, anime, max(0, when - n), watched) for n, raw in enumerate(raws)]
             start += len(raws)
             when -= len(raws)
             if start >= (answer.get("TotalRecordCount") or start + 1):

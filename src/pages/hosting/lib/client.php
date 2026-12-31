@@ -421,7 +421,7 @@ function read_more($server)
     $until = time() + 6;
     try {
         do {
-            $answer = $page(1000, 'Genres,RecursiveItemCount');
+            $answer = $page(1000, 'Genres,RecursiveItemCount,ChildCount');
             $rows = get($answer, 'Items', []);
             // only files know when they were added, so the first ones of a page tell it for all
             // A Silo only knows it together with the files. The newest one, an old file can be in between
@@ -434,6 +434,13 @@ function read_more($server)
             foreach ($rows as $n => $raw) {
                 $series = $raw['Type'] === 'Series';
                 $genres = get($raw, 'Genres') ?: [];
+                $seasons = get($raw, 'SeasonCount', 0) ?: get($raw, 'ChildCount', 0);
+                $episodes = get($raw, 'RecursiveItemCount', 0);
+                if (get($raw, 'SeasonCount')) {
+                    // A Silo has the seasons there as well, but it says how many episodes this account has not
+                    // seen. The app adds the others when it is back.
+                    $episodes = get(get($raw, 'UserData', []), 'UnplayedItemCount', 0);
+                }
                 $row = [
                     $raw['Id'],
                     get($raw, 'Name') ?: 'Untitled',
@@ -442,7 +449,8 @@ function read_more($server)
                     $genres,
                     in_array('Anime', $genres, true) ? 1 : 0,
                     max(0, $at['when'] - $n),
-                    $series ? get($raw, 'RecursiveItemCount', 0) : 1,
+                    $series ? $episodes : 1,
+                    $series ? $seasons : 0,
                 ];
                 $lines .= json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
             }
