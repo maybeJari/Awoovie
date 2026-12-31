@@ -40,6 +40,7 @@ PRIVATE = """<IfModule mod_authz_core.c>
   Deny from all
 </IfModule>
 """
+NOTHING_HERE = "<?php http_response_code(404); exit(); ?>\n"
 saved = media.read_json(DATA / "hosting.json", {})
 accounts = shared = dict  # web.py gives the real ones
 local = invites = list
@@ -132,7 +133,11 @@ def accounts_php():
             "address": config["hosted_url"].rstrip("/"),
             "secret": secret(),
             "accounts": everyone,
-            **{name: bool(plugins.on(name)) for name in ("external", "jellyfin", "iptv")},
+            **{name: bool(plugins.on(name)) for name in ("external", "iptv")},
+            "jellyfin": bool(plugins.on("other-servers")),
+            # which kinds of servers can be added there
+            "jellyfin_add": bool(plugins.value("other-servers", "jellyfin", True)),
+            "silo_add": bool(plugins.value("other-servers", "silo", False)),
             "signup": bool(plugins.on("invites")),
             "admin": config["username"].lower(),
             "applied": saved.get("applied", []),
@@ -167,7 +172,13 @@ def files():
     unread.clear()
     for key, server in servers.items():
         items, songs = server.pop("items"), server.pop("songs")
+        titles, big = server.pop("titles", None), server.get("big")
         lists = f"private/jellyfin-{key}.php", f"private/jellyfin-{key}-songs.php"
+        if big and titles is None:
+            unread.add(f"private/jellyfin-{key}-titles.php")
+        elif big:
+            # the hosted website hands this on as it is, and nobody can open it by its address
+            texts[f"private/jellyfin-{key}-titles.php"] = NOTHING_HERE + titles.decode()
         if not server.pop("read"):
             unread.update(lists)
             server["music"] = lists[1] in saved.get("files", {})

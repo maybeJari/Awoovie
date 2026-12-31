@@ -15,17 +15,19 @@ from video.library import (
     lookup,
     mark_opened,
     origins,
+    posters,
     recent,
     refresh,
     scan,
     seasons,
+    shown,
     start_converting,
 )
 from website.places import Places
 from core.pluginhost import Pass, host
 from core.settings import DATA, config, log
 from video.drawn import Drawn
-from video.streams import Streams, spent
+from video.streams import Busy, Streams, spent
 from core.templates import control_page
 
 sessions = login.Sessions(DATA / "sessions.json")
@@ -59,7 +61,7 @@ host.known = lambda name: name == config["username"].lower() or accounts.exists(
 
 def jellyfin():
     # what people share from their Jellyfins, None while that plugin is off
-    return host.on("jellyfin")
+    return host.on("other-servers")
 
 
 def shared_jellyfins():
@@ -67,8 +69,8 @@ def shared_jellyfins():
 
 
 def take_over(server):
-    if host.get("jellyfin"):
-        host.get("jellyfin").take_over(server)
+    if host.get("other-servers"):
+        host.get("other-servers").take_over(server)
 
 
 # the hosted website is a part of the app, so it knows these plugins by name
@@ -350,6 +352,14 @@ class WebActions:
         streams.stay(str(data.get("stream", "")))
 
     @staticmethod
+    def about(key):
+        # what the window with details shows about a movie or series of our own
+        item = next((i for part in recent() for i in part if i["key"] == key and shown(i)), None)
+        if not item:
+            raise LookupError("This title is not here anymore")
+        return posters.about(item)
+
+    @staticmethod
     def make_link(wanted, user, use):
         return make_link(wanted, user, use)
 
@@ -381,6 +391,9 @@ class WebActions:
             if who != "host" and (last or shared.answers()):
                 return shared.playlist(parts, asked=bool(only))
             if who == "host":
+                # older versions of the plugin have no limits
+                if shared and not getattr(shared, "has_room", lambda: True)():
+                    raise Busy()
                 path = original(wanted, user)
                 if last or streams.has_room(path):
                     return streams.playlist(path, viewer)

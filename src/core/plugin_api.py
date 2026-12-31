@@ -4,7 +4,7 @@
 import re
 import time
 
-from core.pluginhost import Offline, Pass, Plugin, Redirect, Reply, Request, host
+from core.pluginhost import Offline, Pass, Plugin, Redirect, Reply, Request, asking, host
 from core.settings import DATA, LOGIN_PORT, SITE, config
 from video import library, media
 from video.intros import NAMES
@@ -16,6 +16,7 @@ from website import hosting, services, web
 __all__ = [
     "DATA",
     "SITE",
+    "Busy",
     "Offline",
     "Pass",
     "Plugin",
@@ -35,6 +36,7 @@ __all__ = [
     "has_hosting",
     "home_address",
     "hosted_link",
+    "hosting_sign",
     "is_intro",
     "lang_code",
     "languages_of",
@@ -59,6 +61,7 @@ __all__ = [
     "stream_piece",
     "upload_soon",
     "video_link",
+    "visitor",
     "website_address",
     "write_json",
 ]
@@ -234,6 +237,17 @@ def own_link(wanted, user, plugin, name):
 def hosted_link(server, wanted, user, kind):
     # one the hosted website answers by itself, empty when it can't
     return hosting.play_link(server, wanted, user, kind)
+
+
+def hosting_sign(text):
+    # for what the hosted website and this pc tell each other, empty without one
+    return hosting.sign(text) if hosting.hosted() else ""
+
+
+def visitor():
+    # stands for the address of whoever this request is from, empty when nobody asked for it
+    ip = getattr(asking, "ip", "")
+    return file_id(ip) if ip else ""
 
 
 # ---- converting while it plays

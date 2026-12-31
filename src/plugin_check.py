@@ -13,19 +13,19 @@ EARLY = SRC.parent / "pre-release-plugins"
 EARLY_LINK = "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins"
 # what plugin_api.py has to keep, add new things here as well
 PROMISED = """
-DATA Offline Pass Plugin Redirect Reply Request SITE account_names app_key app_key_fits app_setting
-codec_name converts_live ffmpeg file_id file_link find_original has_hosting home_address hosted_link
+Busy DATA Offline Pass Plugin Redirect Reply Request SITE account_names app_key app_key_fits app_setting
+codec_name converts_live ffmpeg file_id file_link find_original has_hosting home_address hosted_link hosting_sign
 is_intro lang_code languages_of library_items mark_opened original_of own_link path_of plain playlist_of plays_directly
 poster_file posters probe read_json refresh_library resolution run server_address share_address shown
-stream_piece upload_soon video_link website_address write_json
+stream_piece upload_soon video_link visitor website_address write_json
 """
 # the same for what page.js and app.js may use from the pages
 WEBSITE = """
-NATIVE_HLS TYPES aboutLine active addPlugin address ask cameFromHere can checkStatus closeSheet
-convertersOf copy copyButton draw el episode everything field fileUrl fillGrid filter gb go group grow
-heading home hosted isAdmin jelly jobOf load now offline open ownTabs party placeKey play playable playerStop
-poster pretty progress route setStatus sharedLink showLoading showPlaying showSheet shownTitle signIn stackForm stage
-status store sure tabShown tellPlugins thisPage titleMenu titles toast use video wake watch withLength
+NATIVE_HLS TYPES aboutLine active addPlugin address ask cameFromHere can checkStatus closeSheet convertersOf copy
+copyButton draw el episode everything field fileUrl fillGrid filter gb go group grow heading hidesOthers home hosted
+isAdmin jelly jobOf library load now offline open openTab ownTabs party placeKey places play playable playerStop plugins poster
+pretty progress route setStatus sharedLink showLoading showPlaying showSheet showSign shownTitle signIn stackForm
+stage status store sure tabShown tellPlugins thisPage titleMenu titles toast use video wake watch withGenre withLength
 """
 APP = """
 addPage addPanel api askPlugin away el onAccounts onBadge pluginIcon say shareUrl showCount sure

@@ -188,7 +188,8 @@ in [plugin_check.py](../src/plugin_check.py).
 
 Also from the page: `ask(address, options)`, `el(tag, properties, ...children)`, `draw()`, `toast(text)`,
 `filter` (the open tab), `field()`, `stackForm()`, `heading()`, `showSheet()`, `closeSheet()`, `fillGrid()`,
-`signIn()`, `watch(file)`. The example uses most of them. When you send something, use `method: 'POST'`
+`signIn()`, `watch(file)`, `hidesOthers()` (that switch is on), `withGenre(list)` (fills the list of genres from the
+`genres` of each thing and returns the ones that fit). The example uses most of them. When you send something, use `method: 'POST'`
 with the header `'X-Media': '1'` and a JSON body.
 
 `addPlugin(pluginId, { ... })` connects it. All parts are optional:
@@ -200,6 +201,7 @@ with the header `'X-Media': '1'` and a JSON body.
 | `always` | Ids of elements that are gone while the plugin is off |
 | `draw()` | Draws your tab |
 | `shows(title)` | Or: whether a title of the library belongs in your tab |
+| `others()` | With `draw()`: whether your tab has something from the servers of others. Then "Hide Other Servers" is shown. |
 | `entered(tab)` | Someone opened a tab, maybe yours |
 | `load()`, `refresh(online)` | The page has opened, or someone pressed Refresh |
 | `search()` | Someone typed in the search while your tab is open, instead of `draw()` |
@@ -208,6 +210,8 @@ with the header `'X-Media': '1'` and a JSON body.
 | `menu()`, `playerMenu()` | Lines for the right-click menus: `[['Text', () => run(), true]]`, the last one says if it is shown |
 | `titleMenu(title, file, which)` | The same for one title |
 | `titleButtons(title)`, `buttons(file)` | Buttons in the window with details, as a list of elements |
+| `about(title)` | For titles your plugin brings: a promise of `{ text, tagline, from, to, going, age, network, ratings, genres }` |
+| `files(title)` | For titles that come with `closed: true` and no files: a promise that is done when their files are in |
 | `notes(file)` | Texts under a file, as a list |
 | `notFound(text)` | A search found nothing. The text is empty when it did find something. |
 | `route(hash)` | Return true when a link with this `#...` is yours |

@@ -113,6 +113,11 @@ if "check_plugins" not in saved:
     config["check_plugins"] = config["check_updates"]  # one switch did both before
 # which plugins are on, and their settings: {"music": {"on": True, "settings": {"folder": "D:/Music"}}}
 config.setdefault("plugins", {})
+# plugins that got another id. The old one stays, for someone who goes back to an older version.
+RENAMED = {"jellyfin": "other-servers"}
+for old, new in RENAMED.items():
+    if old in config["plugins"] and new not in config["plugins"]:
+        config["plugins"][new] = {k: v for k, v in config["plugins"][old].items() if k != "updated"}
 # older versions had these with the other settings
 MOVED = {
     "music_dir": ("music", "folder"),
@@ -123,7 +128,7 @@ MOVED = {
     "transcode": ("converter", "live"),
     "max_streams": ("converter", "max_streams"),
     "show_external": ("external", None),
-    "show_jellyfin": ("jellyfin", None),
+    "show_jellyfin": ("other-servers", None),
 }
 for old, (plugin, key) in MOVED.items():
     if old in config:

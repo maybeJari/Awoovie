@@ -13,7 +13,7 @@ import urllib.parse
 import zlib
 from pathlib import Path
 
-from core.settings import APP_DIR, DATA, SRC, VERSION, config, log, save_config
+from core.settings import APP_DIR, DATA, RENAMED, SRC, VERSION, config, log, save_config
 
 # the ones that come with the app, and where added and updated ones go. See docs/plugins.md
 BUNDLED, ADDED = SRC / "plugins", APP_DIR / "plugins"
@@ -53,6 +53,10 @@ class Pass:
     # LookupError when the visitor may not have it anymore
     def __init__(self, response, kind="text/plain; charset=utf-8", cache="no-store", allowed=None):
         self.response, self.kind, self.cache, self.allowed = response, kind, cache, allowed
+
+
+# who the request is from that this thread answers
+asking = threading.local()
 
 
 class Request:
@@ -180,6 +184,13 @@ class Plugin:
     def has_music(self, user):
         return False
 
+    def has_books(self, user):
+        return False
+
+    def shared_book(self, wanted, user):
+        # a copy on this pc of a book in someone's server, as (path, its stamp), or None
+        return None
+
     # ---- things to fill in for plugins that sort the library
 
     def shows_item(self, item):
@@ -213,6 +224,14 @@ def version_order(version):
     # 1.0.0-pre_release, then 1.0.0-pre_release.2, then 1.0.0 itself
     main, _, pre = version.partition("-")
     return numbers(main), not pre, numbers(pre)
+
+
+def fits(about):
+    # whether this app is new enough for it. 1.3.0 is also fine with the pre-releases of 1.3.0.
+    main, _, pre = about["app"].partition("-")
+    if pre:
+        return version_order(VERSION) >= version_order(about["app"])
+    return numbers(VERSION) >= numbers(main)
 
 
 def github(link):
@@ -405,6 +424,9 @@ class Host:
             for folder in self._folders(ADDED):
                 try:
                     about = read_manifest(folder)
+                    if about["id"] in RENAMED and is_ours(about) and folder.name == full_id(about):
+                        discard(folder)  # an update from before it got another id
+                        continue
                     old = found.get(about["id"])
                     if not (old and self._is_update(old, folder)):
                         old = None
@@ -503,7 +525,7 @@ class Host:
             del sys.modules[name]
         entry.plugin, entry.error = None, ""
         try:
-            if numbers(entry.about["app"]) > numbers(VERSION):
+            if not fits(entry.about):
                 raise RuntimeError(f"Needs Awoovie {entry.about['app']} or newer")
             kind, file = Plugin, entry.folder / "plugin.py"
             if file.is_file():

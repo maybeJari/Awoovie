@@ -236,6 +236,8 @@ def details():
             refresh()
             while host.ask("learn", items + pending) and not lookup.is_set():
                 refresh()
+            while posters.find_details(items + pending) and not lookup.is_set():
+                refresh()
         except Exception as error:
             log("Could not read file details", "warning", error, simple=False)
         lookup.wait(30)

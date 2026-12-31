@@ -978,7 +978,7 @@ dialog[open]::backdrop {
     gap: 7px;
   }
   #arows td:nth-child(4)::before {
-    content: 'Jellyfin:';
+    content: 'Connected Servers:';
     color: var(--dim);
     font-size: 14px;
   }

@@ -1,5 +1,6 @@
 import difflib
 import hashlib
+import html
 import json
 import os
 import re
@@ -21,10 +22,41 @@ def plain(title):
     return re.sub(r"^(the|a|an) ", "", " ".join(re.findall(r"\w+", re.sub(r"['\u2019]", "", title))))
 
 
+# the ones to look for in what wikidata says, like "science fiction action film"
+PLAIN_GENRES = (
+    "Action",
+    "Adventure",
+    "Animation",
+    "Comedy",
+    "Crime",
+    "Documentary",
+    "Drama",
+    "Family",
+    "Fantasy",
+    "Heist",
+    "History",
+    "Horror",
+    "Music",
+    "Mystery",
+    "Romance",
+    "Science Fiction",
+    "Thriller",
+    "War",
+    "Western",
+)
+
+
+def plain_text(text):
+    text = re.sub(r"</?(p|br|div|li)\b[^>]*>", " ", text or "", flags=re.I)
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", "", text)).split())
+
+
 class Posters:
     TMDB_IMAGE = "https://image.tmdb.org/t/p/w500"
     VERSION = 2  # bump to retry old misses
     RETRY_MISS = 3 * 86400
+    RETRY_DETAILS = 14 * 86400
+    KEEP_DETAILS = 60 * 86400  # after that the rating and the last year may be others
 
     def __init__(self, data_dir, site_dir, get_cfg, log):
         self.file = Path(data_dir) / "posters.json"
@@ -32,6 +64,8 @@ class Posters:
         self.folder.mkdir(parents=True, exist_ok=True)
         self.get_cfg, self.log = get_cfg, log
         self.cache = read_json(self.file, {})
+        self.details_file = Path(data_dir) / "details.json"
+        self.details = read_json(self.details_file, {})  # what about() returns, and when it was found
         self.lock = threading.Lock()
         self.paused = {}
         self.later = {}
@@ -55,15 +89,17 @@ class Posters:
     def _json(self, url, params, headers=None):
         return json.loads(self.fetch(url + "?" + urllib.parse.urlencode(params), headers)[0])
 
-    def tmdb(self, query, kind, year):
+    def _tmdb_key(self):
         key = self.get_cfg()["tmdb_key"].strip()
-        if not key:
-            return []
-        params, headers = {"query": query}, {}
         if len(key) > 40:
-            headers["Authorization"] = "Bearer " + key  # v4 token
-        else:
-            params["api_key"] = key
+            return {}, {"Authorization": "Bearer " + key}  # v4 token
+        return {"api_key": key} if key else {}, {}
+
+    def tmdb(self, query, kind, year):
+        params, headers = self._tmdb_key()
+        if not params and not headers:
+            return []
+        params = {"query": query, **params}
         url = f"https://api.themoviedb.org/3/search/{kind}"
         found = []
         if year:
@@ -73,6 +109,7 @@ class Posters:
         found = found or self._json(url, params, headers).get("results", [])
         return [
             {
+                "id": r["id"],
                 "title": r.get("title") or r.get("name") or "",
                 "aka": r.get("original_title") or r.get("original_name") or "",
                 "year": (r.get("release_date") or r.get("first_air_date") or "")[:4],
@@ -90,9 +127,12 @@ class Posters:
         return [
             {
                 "title": s["name"],
+                # files often only have the first part, like Arcane: League of Legends
+                "aka": s["name"].partition(":")[0],
                 "year": (s.get("premiered") or "")[:4],
                 "image": s["image"].get("original") or s["image"]["medium"],
                 "anime": "Anime" in s.get("genres", []),
+                "show": s,
             }
             for s in found
             if s.get("image")
@@ -228,6 +268,185 @@ class Posters:
                     if good:
                         return good[:3], complete
         return [], complete
+
+    def genres(self, info):
+        return self.details.get(self.key(info), {}).get("genres", [])
+
+    def about(self, info):
+        # what the window with details shows, looked up right away for someone who opens it
+        key = self.key(info)
+        if key not in self.details and self.later.get("about|" + key, 0) < time.time():
+            self._learn(key, info)
+        return {k: v for k, v in self.details.get(key, {}).items() if k != "time"}
+
+    def find_details(self, items, limit=15):
+        # a few at a time, so new posters don't have to wait. True when it learned something
+        learned = False
+        for key, info in {self.key(i): i for i in items}.items():
+            known = self.details.get(key)
+            fresh = self.KEEP_DETAILS if known and known.get("text") else self.RETRY_DETAILS
+            if known and time.time() - known["time"] < fresh:
+                continue
+            if self.later.get("about|" + key, 0) > time.time():
+                continue
+            learned = self._learn(key, info) or learned
+            limit -= 1
+            if not limit:
+                break
+            time.sleep(3)  # wikipedia does not want many questions at once
+        return learned
+
+    def _learn(self, key, info):
+        found = self._look_up(info)
+        if found is None:
+            self.later["about|" + key] = time.time() + 900
+            return False
+        with self.lock:
+            # an answer from before is better than none
+            found = found or {k: v for k, v in self.details.get(key, {}).items() if k != "time"}
+            self.details[key] = {**found, "time": int(time.time())}
+            write_json(self.details_file, self.details)
+        return bool(found)
+
+    def _look_up(self, info):
+        # None when a source did not answer, that is no reason to give up on it for long
+        title, year = info["title"], info["year"]
+        title = re.sub(r" (US|UK|AU|NZ)$", "", title)
+        kind = "tv" if info["season"] is not None else "movie"
+        complete, found = True, {}
+        for source, read in (
+            (self.tmdb, self._about_tmdb),
+            (self.tvmaze, self._about_tvmaze),
+            (self.wikipedia_films, self._about_wikipedia),
+        ):
+            results = self.ask(source, title, kind, year)
+            complete = complete and results is not None
+            # the text of another one with a similar name would be worse than none
+            same = [r for r in results or [] if self.score(r, title, None) >= 0.92]
+            fits = [(self.score(r, title, year), -n, r) for n, r in enumerate(same)]
+            best = max(fits, default=None, key=lambda f: f[:2])
+            if not best or best[0] < 0.8:
+                continue
+            try:
+                about = read(best[2], kind)
+            except Exception as error:
+                complete, self.paused[source.__name__] = False, time.time() + 300
+                self.log(f"Could not read about {title}", "warning", error, simple=False)
+                continue
+            if about["text"]:
+                return about
+            found = found or about
+        return found or ({} if complete else None)
+
+    def _about_tmdb(self, found, kind):
+        more = "content_ratings" if kind == "tv" else "release_dates"
+        params, headers = self._tmdb_key()
+        address = f"https://api.themoviedb.org/3/{kind}/{found['id']}"
+        d = self._json(address, {**params, "append_to_response": more}, headers)
+        home = next((r for r in d.get(more, {}).get("results", []) if r.get("iso_3166_1") == "US"), {})
+        ages = [home.get("rating")] + [r.get("certification") for r in home.get("release_dates", [])]
+        return {
+            "text": d.get("overview") or "",
+            "tagline": d.get("tagline") or "",
+            "from": (d.get("first_air_date") or d.get("release_date") or "")[:4],
+            "to": (d.get("last_air_date") or "")[:4] if d.get("status") in ("Ended", "Canceled") else "",
+            "going": kind == "tv" and d.get("status") not in ("Ended", "Canceled"),
+            "age": next((a for a in ages if a), ""),
+            "network": next((n["name"] for n in d.get("networks") or []), ""),
+            "ratings": [["TMDB", f"{d['vote_average']:.1f}"]] if d.get("vote_average") else [],
+            "genres": [g["name"] for g in d.get("genres", [])],
+        }
+
+    @staticmethod
+    def _about_tvmaze(found, kind):
+        s = found["show"]
+        ended, rating = s.get("ended") or "", (s.get("rating") or {}).get("average")
+        return {
+            "text": plain_text(s.get("summary")),
+            "from": (s.get("premiered") or "")[:4],
+            "to": ended[:4],
+            "going": s.get("status") != "Ended",
+            "network": (s.get("network") or s.get("webChannel") or {}).get("name") or "",
+            "ratings": [["TVmaze", str(rating)]] if rating else [],
+            "genres": s.get("genres", []),
+        }
+
+    def wikipedia_films(self, query, kind, year):
+        # also knows what is not in the other two, most of all films when there is no key for tmdb
+        words = f"{query} {year or ''} film" if kind == "movie" else f"{query} television series"
+        params = {
+            "action": "query",
+            "format": "json",
+            "generator": "search",
+            "gsrsearch": words,
+            "gsrlimit": 5,
+            "prop": "extracts|pageprops|description",
+            "exintro": 1,
+            "explaintext": 1,
+            "exlimit": 5,
+            "ppprop": "wikibase_item",
+        }
+        pages = self._json("https://en.wikipedia.org/w/api.php", params).get("query", {}).get("pages", {})
+        subject = (
+            r"\b(film|movie)\b" if kind == "movie" else r"\b(series|television|anime|sitcom|miniseries)\b"
+        )
+        found = []
+        for p in sorted(pages.values(), key=lambda p: p.get("index", 99)):
+            about = p.get("description", "")
+            made = re.search(r"\b(19|20)\d\d\b", about)
+            # an album, a list or a person is not what we look for
+            if not re.search(subject, about, re.I) or re.search(
+                r"\b(music|soundtrack|album|list)\b", about, re.I
+            ):
+                continue
+            name = re.sub(r" \([^)]*\)$", "", p["title"])
+            if year and made and abs(int(made[0]) - year) > 1:
+                continue
+            found.append({"title": name, "year": made[0] if made else "", "page": p})
+        return found
+
+    def _wikidata(self, wanted, props):
+        params = {
+            "action": "wbgetentities",
+            "ids": wanted,
+            "props": props,
+            "languages": "en",
+            "format": "json",
+        }
+        return self._json("https://www.wikidata.org/w/api.php", params).get("entities", {})
+
+    def _about_wikipedia(self, found, kind):
+        page = found["page"]
+        wanted = page.get("pageprops", {}).get("wikibase_item")
+        claims = self._wikidata(wanted, "claims").get(wanted, {}).get("claims", {}) if wanted else {}
+
+        def values(facts):
+            return [f["datavalue"]["value"] for f in facts if "datavalue" in f]
+
+        def ids(name):
+            return [v["id"] for v in values(c["mainsnak"] for c in claims.get(name, []))][:12]
+
+        kinds, ages = ids("P136"), ids("P1657")
+        labels = self._wikidata("|".join(kinds + ages), "labels") if kinds or ages else {}
+        names = {k: v.get("labels", {}).get("en", {}).get("value", "") for k, v in labels.items()}
+        said = " | ".join(names.get(k, "") for k in kinds).lower().replace("animated", "animation")
+        ratings = []
+        for claim in claims.get("P444", []):
+            by = [v.get("id") for v in values(claim.get("qualifiers", {}).get("P447", []))]
+            score = next(iter(values([claim["mainsnak"]])), "")
+            for source, name, form in (("Q37312", "IMDb", r"([\d.]+)/10"), ("Q105584", "RT", r"(\d+%)")):
+                m = re.fullmatch(form, score) if source in by else None
+                if m and name not in [r[0] for r in ratings]:
+                    ratings.append([name, m[1]])
+        text = " ".join(page.get("extract", "").split())
+        return {
+            "text": text if len(text) < 500 else text[:500].rpartition(". ")[0] + ".",
+            "from": found["year"],
+            "to": "",
+            "age": next((names[k] for k in ages if names.get(k)), ""),
+            "ratings": sorted(ratings),
+            "genres": [g for g in PLAIN_GENRES if re.search(rf"\b{g.lower()}", said)],
+        }
 
     def set_image(self, key, url):
         if urllib.parse.urlparse(url).scheme != "https":

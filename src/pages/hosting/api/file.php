@@ -1,16 +1,18 @@
 <?php
-// Posters, covers and subtitles of a Jellyfin while the media server is off. They come through here,
-// so looking around does not show anyone where that Jellyfin is.
+// Posters, covers and subtitles of other servers while the media server is off. They come through here,
+// so looking around does not show anyone where those are.
 require dirname(__DIR__) . '/lib/library.php';
 
-function pass_on($address, $picture)
+function pass_on($address, $picture, $token = '')
 {
     $type = '';
     $body = '';
     $request = curl_init($address);
     curl_setopt_array($request, only_outside($address) + [
         CURLOPT_CONNECTTIMEOUT => 8,
-        CURLOPT_TIMEOUT => 20,
+        // subtitles inside a big file take a while the first time
+        CURLOPT_TIMEOUT => $picture ? 20 : 60,
+        CURLOPT_HTTPHEADER => $token ? ["Authorization: MediaBrowser Token=\"$token\""] : [],
         CURLOPT_WRITEFUNCTION => function ($request, $piece) use (&$body) {
             $body .= $piece;
             return strlen($body) > 8000000 ? 0 : strlen($piece);
@@ -29,8 +31,21 @@ function pass_on($address, $picture)
     exit();
 }
 
+// the poster of a title that nobody has opened yet
+function send_art($id, $title, $user)
+{
+    global $jellyfins;
+    $server = isset($jellyfins[$id]) ? $jellyfins[$id] : null;
+    if (!$server || !may_watch($server, $user) || $server['direct'] === 'off' || !preg_match('/^[\w-]{1,80}$/D', $title)) {
+        http_response_code(404);
+        exit();
+    }
+    pass_on("{$server['address']}/Items/$title/Images/Primary?maxWidth=500&quality=85", true);
+}
+
 function send_file($code, $what, $user)
 {
+    global $jellyfins;
     $song = in_array($what, ['song', 'cover'], true);
     $found = $song ? find_song($code, $user) : find_item($code, $user);
     if (!$found) {
@@ -48,7 +63,9 @@ function send_file($code, $what, $user)
     }
     foreach ($item['subs'] as $sub) {
         if ((string) $sub['number'] === $what) {
-            pass_on($sub['url'], false);
+            // only a Silo wants its key for them
+            $server = $jellyfins[$found[0]];
+            pass_on($sub['url'], false, isset($server['kind']) && $server['kind'] === 'silo' ? $server['token'] : '');
         }
     }
     http_response_code(404);
@@ -60,6 +77,9 @@ if (basename($_SERVER['SCRIPT_FILENAME']) === 'file.php') {
         http_response_code(401);
         exit();
     }
-    $ask = array_map('strval', array_filter($_GET, 'is_scalar')) + ['id' => '', 'what' => 'poster'];
+    $ask = array_map('strval', array_filter($_GET, 'is_scalar')) + ['id' => '', 'what' => 'poster', 'art' => ''];
+    if ($ask['art']) {
+        send_art($ask['id'], $ask['art'], $session['user']);
+    }
     send_file($ask['id'], $ask['what'], $session['user']);
 }

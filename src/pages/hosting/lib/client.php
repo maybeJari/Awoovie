@@ -1,8 +1,12 @@
 <?php
-// Signs in to a Jellyfin and reads its library, for ones added while the media server is off.
-// The app has the same in jellyfin.py.
-require __DIR__ . '/library.php';
+// Signs in to a Jellyfin or Silo and reads its library, for ones added while the media server is off.
+// The app has the same in plugin.py of Other Servers.
+require_once __DIR__ . '/library.php';
 $names = require dirname(__DIR__) . '/private/names.php';
+
+class WrongLogin extends Problem
+{
+}
 
 function clean_address($text)
 {
@@ -12,7 +16,7 @@ function clean_address($text)
     }
     $parts = parse_url($text);
     if (!$parts || empty($parts['host']) || isset($parts['user'])) {
-        throw new Problem('That does not look like a Jellyfin address');
+        throw new Problem('That does not look like the address of a server');
     }
     // people often copy the address of the page they are on
     $path = rtrim(preg_replace('#/web(/.*)?$#', '', isset($parts['path']) ? $parts['path'] : ''), '/');
@@ -20,10 +24,14 @@ function clean_address($text)
     return strtolower($parts['scheme']) . '://' . strtolower($parts['host']) . $port . $path;
 }
 
+// a token that starts with Bearer is one for the own side of a Silo
 function ask_jellyfin($address, $path, $token = '', $body = null)
 {
     $login = 'MediaBrowser Client="Awoovie", Device="Awoovie", Version="1.0"';
     $login .= ', DeviceId="' . substr(sha1($address), 0, 16) . '"' . ($token ? ", Token=\"$token\"" : '');
+    if (strpos($token, 'Bearer ') === 0) {
+        $login = $token;
+    }
     $request = curl_init($address . $path);
     curl_setopt_array($request, only_outside($address) + [
         CURLOPT_RETURNTRANSFER => true,
@@ -40,11 +48,17 @@ function ask_jellyfin($address, $path, $token = '', $body = null)
     if ($text === false) {
         $bad = curl_errno($request) === 60;
         throw new Problem(
-            $bad ? 'This Jellyfin has no valid https certificate' : 'This Jellyfin is not answering this website',
+            $bad ? 'This server has no valid https certificate' : 'This server is not answering this website',
         );
     }
     if ($code === 401) {
-        throw new Problem('Wrong Jellyfin username or password');
+        throw new WrongLogin('Wrong username or password');
+    }
+    if ($code === 403) {
+        throw new Problem('This server refused the account. Sign in there once to see why.');
+    }
+    if ($code === 429) {
+        throw new Problem('This server got too many tries. Wait a few minutes.');
     }
     if ($code >= 300 && $code < 400) {
         throw new Problem('This address sends visitors to another one. Use the final address.');
@@ -54,14 +68,159 @@ function ask_jellyfin($address, $path, $token = '', $body = null)
     }
     $data = $code === 200 ? json_decode($text, true) : null;
     if (!is_array($data)) {
-        throw new Problem('No Jellyfin found at this address');
+        throw new Problem('No Jellyfin or Silo found at this address');
     }
     return $data;
 }
 
-function get($data, $key, $other = null)
+// the address to talk to, and what the server says about itself
+function look_at($address, $name, $password)
 {
-    return isset($data[$key]) ? $data[$key] : $other;
+    try {
+        return [$address, ask_jellyfin($address, '/System/Info/Public')];
+    } catch (Problem $problem) {
+        try {
+            $silo = ask_jellyfin($address, '/api/v1/health');
+        } catch (Problem $error) {
+            throw $problem;
+        }
+        if (!isset($silo['server_name'])) {
+            throw $problem;
+        }
+    }
+    return jellyfin_side($address, $silo, $name, $password);
+}
+
+// A Silo talks like a Jellyfin only at a second address, and tells which one to people who sign in.
+// Only the part before the # is the account, a profile and its pin come after it.
+function jellyfin_side($address, $silo, $name, $password)
+{
+    $before = function ($text) {
+        $end = strrpos($text, '#');
+        return $end ? substr($text, 0, $end) : $text;
+    };
+    $login = function ($password) use ($address, $name, $before) {
+        $body = ['username' => trim($before($name)), 'password' => $password];
+        return ask_jellyfin($address, '/api/v2/auth/login', '', $body)['access_token'];
+    };
+    try {
+        $key = 'Bearer ' . $login($password);
+    } catch (WrongLogin $problem) {
+        if ($before($password) === $password) {
+            throw $problem;
+        }
+        $key = 'Bearer ' . $login($before($password));
+    }
+    try {
+        $side = ask_jellyfin($address, '/api/v2/compat/connect-info', $key)['jellyfin'];
+    } finally {
+        try {
+            ask_jellyfin($address, '/api/v2/auth/logout', $key, new stdClass());
+        } catch (Problem $error) {
+            // this sign-in ends by itself too
+        }
+    }
+    if (!$side['enabled']) {
+        throw new Problem('The part for Jellyfin apps is turned off on this Silo, and Awoovie needs it');
+    }
+    if (!trim($side['public_url'])) {
+        throw new Problem(
+            'This Silo does not say what its address for Jellyfin apps is. Ask its owner and use that one.',
+        );
+    }
+    $other = clean_address($side['public_url']);
+    if (strpos($address, 'https:') === 0 && strpos($other, 'https:') !== 0) {
+        throw new Problem(
+            "The address of this Silo for Jellyfin apps has no https. To use it anyway, type $other",
+        );
+    }
+    try {
+        $info = ask_jellyfin($other, '/System/Info/Public');
+    } catch (Problem $problem) {
+        throw new Problem("This Silo sends Jellyfin apps to $other, but: " . $problem->getMessage());
+    }
+    if (isset($silo['server_id']) && $silo['server_id'] !== get($info, 'Id')) {
+        throw new Problem("This Silo sends Jellyfin apps to $other, but that is another server");
+    }
+    return [$other, $info];
+}
+
+// Asks a Silo for a video. What it hands out works for this one video and for a day, and has no key in it.
+function silo_play($server, $remote, $convert, $parts = 'ts')
+{
+    $most = $parts === 'mp4' ? 40000000 : 8000000; // browsers do better with a copy of the video
+    $limit = function ($property, $value) {
+        return [
+            'Condition' => 'LessThanEqual',
+            'Property' => $property,
+            'Value' => (string) $value,
+            'IsRequired' => false,
+        ];
+    };
+    $direct = ['Type' => 'Video', 'Container' => 'mp4,m4v,mov', 'VideoCodec' => 'h264', 'AudioCodec' => 'aac,mp3'];
+    $video = ['Type' => 'Video', 'VideoCodec' => 'h264', 'AudioCodec' => 'aac', 'Protocol' => 'hls'];
+    $kinds = [];
+    foreach ($parts === 'mp4' ? ['mp4', 'ts'] : ['ts'] as $kind) {
+        $kinds[] = $video + ['Container' => $kind, 'MaxAudioChannels' => '2'];
+    }
+    $limits = [$limit('VideoBitDepth', 8), $limit('VideoLevel', 42), $limit('Width', 1920)];
+    $answer = ask_jellyfin(
+        $server['address'],
+        '/Items/' . rawurlencode($remote['item']) . '/PlaybackInfo',
+        $server['token'],
+        [
+            'MediaSourceId' => $remote['media'],
+            'SubtitleStreamIndex' => -1,
+            'MaxStreamingBitrate' => $most,
+            'MaxAudioChannels' => 2,
+            'EnableDirectPlay' => !$convert,
+            'DeviceProfile' => [
+                'Name' => 'Awoovie',
+                'MaxStreamingBitrate' => $most,
+                'DirectPlayProfiles' => $convert ? [] : [$direct],
+                'TranscodingProfiles' => $kinds,
+                'CodecProfiles' => [['Type' => 'Video', 'Codec' => 'h264', 'Conditions' => $limits]],
+                'SubtitleProfiles' => [['Format' => 'srt', 'Method' => 'External']],
+            ],
+        ],
+    );
+    if (!get($answer, 'PlaySessionId')) {
+        throw new Problem('This Silo can\'t play this video');
+    }
+    return $answer;
+}
+
+function silo_playlist($server, $remote, $parts)
+{
+    $source = get(get(silo_play($server, $remote, true, $parts), 'MediaSources', []), 0, []);
+    $path = get($source, 'TranscodingUrl');
+    if (!$path) {
+        throw new Problem('This Silo can\'t convert this video');
+    }
+    $request = curl_init($server['address'] . $path);
+    curl_setopt_array($request, only_outside($server['address']) + [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT => 60,
+        CURLOPT_ENCODING => '',
+    ]);
+    $text = curl_exec($request);
+    if (curl_getinfo($request, CURLINFO_HTTP_CODE) !== 200) {
+        throw new Problem('This Silo could not convert this video');
+    }
+    // the addresses in it begin at the server
+    $whole = function ($found) use ($server) {
+        return preg_match('#^https?://#', $found) ? $found : $server['address'] . '/' . ltrim($found, '/');
+    };
+    $lines = array_map(function ($line) use ($whole) {
+        if ($line !== '' && $line[0] !== '#') {
+            return $whole($line);
+        }
+        return preg_replace_callback('/URI="([^"]+)"/', function ($m) use ($whole) {
+            return 'URI="' . $whole($m[1]) . '"';
+        }, $line);
+    }, preg_split('/\r?\n/', rtrim($text)));
+    return implode("\n", $lines) . "\n";
 }
 
 function lang_code($value)
@@ -152,6 +311,7 @@ function convert_item($server, $item)
         'server' => $server['id'],
         'converted' => false,
         'anime' => false,
+        'genres' => get($item, 'Genres') ?: [],
         'subs' => $subs,
         'burned' => false,
         'size' => $size,
@@ -175,33 +335,194 @@ function convert_item($server, $item)
     ];
 }
 
-function read_items($server, $user, $kinds, $fields)
+// what the window with details shows, from a movie or series
+function about_item($raw, $kind)
+{
+    $series = get($raw, 'Type') === 'Series';
+    $rating = get($raw, 'CommunityRating', 0);
+    $critics = get($raw, 'CriticRating', 0);
+    $ratings = $rating ? [[$kind === 'silo' ? 'IMDb' : 'Rating', number_format($rating, 1)]] : [];
+    $text = preg_replace('/<(p|br)\b[^>]*>/i', ' ', get($raw, 'Overview', ''));
+    $text = html_entity_decode(strip_tags($text), ENT_QUOTES, 'UTF-8');
+    return [
+        'text' => trim(preg_replace('/\s+/u', ' ', $text)),
+        'tagline' => get(get($raw, 'Taglines', []), 0, ''),
+        'from' => (string) get($raw, 'ProductionYear', ''),
+        'to' => $series && get($raw, 'Status') === 'Ended' ? substr(get($raw, 'EndDate', ''), 0, 4) : '',
+        'going' => get($raw, 'Status') === 'Continuing',
+        'age' => get($raw, 'OfficialRating', ''),
+        'network' => $series ? get(get(get($raw, 'Studios', []), 0, []), 'Name', '') : '',
+        'ratings' => array_merge($ratings, $critics ? [['RT', round($critics) . '%']] : []),
+        'genres' => get($raw, 'Genres', []),
+    ];
+}
+
+// every page of a list. Some servers give less at once than they were asked for
+function read_pages($server, $path, $query, $size)
 {
     $found = [];
-    for ($start = 0; ; $start += 500) {
-        $query = http_build_query([
-            'userId' => $user,
-            'recursive' => 'true',
-            'includeItemTypes' => $kinds,
-            'fields' => $fields,
-            'startIndex' => $start,
-            'limit' => 500,
-        ]);
-        $page = get(ask_jellyfin($server['address'], "/Items?$query", $server['token']), 'Items', []);
+    do {
+        $asked = http_build_query($query + ['startIndex' => count($found), 'limit' => $size]);
+        $answer = ask_jellyfin($server['address'], "$path?$asked", $server['token']);
+        $page = get($answer, 'Items', []);
+        $total = get($answer, 'TotalRecordCount', 0);
         $found = array_merge($found, $page);
-        if (count($page) < 500 || $start >= 100000) {
-            return $found;
+    } while ($page && ($total ? count($found) < $total : count($page) >= $size) && count($found) < 100000);
+    return $found;
+}
+
+function read_items($server, $user, $kinds, $fields)
+{
+    $query = ['userId' => $user, 'recursive' => 'true', 'includeItemTypes' => $kinds, 'fields' => $fields];
+    return read_pages($server, '/Items', $query, 500);
+}
+
+// ---- libraries that are too big to read every file of. Only the titles are here, and the videos of a title
+// once someone opens it. The app has the same in big.py of Other Servers.
+const BIG = 8000;
+const NOTHING_HERE = "<?php http_response_code(404); exit(); ?>\n";
+const MOST_OPENED = 1500;
+
+function is_big($server)
+{
+    $query = ['userId' => $server['user'], 'recursive' => 'true', 'includeItemTypes' => 'Movie,Episode', 'limit' => 1];
+    $path = '/Items?' . http_build_query($query + ['enableTotalRecordCount' => 'true']);
+    return get(ask_jellyfin($server['address'], $path, $server['token']), 'TotalRecordCount', 0) > BIG;
+}
+
+function start_titles($id)
+{
+    file_put_contents(dirname(__DIR__) . "/private/items-$id-titles.php", NOTHING_HERE);
+    save_php("items-$id-reading.php", ['start' => 0, 'shown' => 0, 'when' => time()]);
+}
+
+// Reads the next titles, one on every line. A request here may not take long, so each one that asks for the
+// list reads some more.
+function read_more($server)
+{
+    $file = dirname(__DIR__) . "/private/items-{$server['id']}-reading.php";
+    $lock = fopen("$file.lock", 'c');
+    if (!is_file($file) || !flock($lock, LOCK_EX | LOCK_NB)) {
+        return;
+    }
+    $at = require $file;
+    $query = [
+        'userId' => $server['user'],
+        'recursive' => 'true',
+        'includeItemTypes' => 'Movie,Series',
+        'sortBy' => 'DateCreated',
+        'sortOrder' => 'Descending',
+        'enableTotalRecordCount' => 'true',
+    ];
+    $page = function ($size, $fields) use ($server, $query, &$at) {
+        $asked = http_build_query($query + ['startIndex' => $at['start'], 'limit' => $size, 'fields' => $fields]);
+        return ask_jellyfin($server['address'], "/Items?$asked", $server['token']);
+    };
+    $until = time() + 6;
+    try {
+        do {
+            $answer = $page(1000, 'Genres,RecursiveItemCount');
+            $rows = get($answer, 'Items', []);
+            // only files know when they were added, so the first ones of a page tell it for all
+            foreach ($rows ? get($page(20, 'DateCreated'), 'Items', []) : [] as $raw) {
+                $when = (int) strtotime(get($raw, 'DateCreated', ''));
+                if ($when > 0) {
+                    $at['when'] = min($at['when'], $when);
+                    break;
+                }
+            }
+            $lines = '';
+            foreach ($rows as $n => $raw) {
+                $series = $raw['Type'] === 'Series';
+                $genres = get($raw, 'Genres') ?: [];
+                $row = [
+                    $raw['Id'],
+                    get($raw, 'Name') ?: 'Untitled',
+                    get($raw, 'ProductionYear', 0),
+                    $series ? 1 : 0,
+                    $genres,
+                    in_array('Anime', $genres, true) ? 1 : 0,
+                    max(0, $at['when'] - $n),
+                    $series ? get($raw, 'RecursiveItemCount', 0) : 1,
+                ];
+                $lines .= json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
+            }
+            file_put_contents(titles_file($server['id']), $lines, FILE_APPEND);
+            $at['start'] += count($rows);
+            $at['when'] -= count($rows);
+            // the page asks for the list again when this changes
+            $at['shown'] = $at['start'] >= 2 * $at['shown'] ? $at['start'] : $at['shown'];
+            $done = !$rows || $at['start'] >= get($answer, 'TotalRecordCount', 0);
+        } while (!$done && time() < $until);
+        if ($done) {
+            save_php("added-{$server['id']}.php", ['big' => $at['start']] + (require dirname($file) . "/added-{$server['id']}.php"));
+            unlink($file);
+        } else {
+            save_php(basename($file), $at);
+        }
+    } catch (Problem $error) {
+        // the next request tries again
+    }
+    flock($lock, LOCK_UN);
+}
+
+// how far it is, null when all titles are here
+function still_reading($id)
+{
+    $file = dirname(__DIR__) . "/private/items-$id-reading.php";
+    return is_file($file) ? require $file : null;
+}
+
+function open_title($id, $title, $series)
+{
+    global $jellyfins;
+    $server = ['id' => $id] + $jellyfins[$id];
+    $known = array_filter(items($id), function ($item) use ($id, $title) {
+        return $item['key'] === "$id|$title";
+    });
+    // without the key only what the media server has sent is known
+    if (!$server['token'] || ($known && get(reset($known), 'here', 0) > time() - 3600)) {
+        return array_values($known);
+    }
+    try {
+        if ($series) {
+            $query = ['userId' => $server['user'], 'fields' => 'MediaSources,DateCreated'];
+            $raws = read_pages($server, "/Shows/$title/Episodes", $query, 200);
+        } else {
+            $raws = [ask_jellyfin($server['address'], "/Users/{$server['user']}/Items/$title", $server['token'])];
+        }
+    } catch (Problem $problem) {
+        if (!$known) {
+            throw $problem;
+        }
+        return array_values($known);
+    }
+    $found = [];
+    foreach ($raws as $raw) {
+        $item = convert_item($server, $raw + ['Type' => $series ? 'Episode' : 'Movie']);
+        if ($item) {
+            $item['key'] = "$id|$title";
+            $item['remote']['image'] = $title;
+            $item['here'] = time();
+            $found[$item['url']] = $item;
         }
     }
+    // the ones that were opened last stay
+    $left = MOST_OPENED - count($found);
+    save_php("opened-$id.php", $found + ($left > 0 ? array_slice(array_diff_key(opened($id), $found), 0, $left, true) : []));
+    return array_values($found);
 }
 
 function read_library($server, $user)
 {
     $items = [];
     $anime = anime_ids($server, $user);
-    foreach (read_items($server, $user, 'Movie,Episode', 'MediaSources,DateCreated') as $raw) {
+    // episodes don't have genres, their series does
+    $genres = array_column(read_items($server, $user, 'Series', 'Genres'), 'Genres', 'Id');
+    foreach (read_items($server, $user, 'Movie,Episode', 'MediaSources,DateCreated,Genres') as $raw) {
         $item = convert_item($server, $raw);
         if ($item) {
+            $item['genres'] = $item['genres'] ?: get($genres, get($raw, 'SeriesId', ''), []);
             $item['anime'] = isset($anime[$item['remote']['image']]);
             $items[$item['url']] = $item;
         }
@@ -212,7 +533,7 @@ function read_library($server, $user)
 function read_songs($server, $user)
 {
     $songs = [];
-    foreach (read_items($server, $user, 'Audio', 'Container') as $raw) {
+    foreach (read_items($server, $user, 'Audio', 'Container,Genres') as $raw) {
         $kinds = explode(',', strtolower((string) get($raw, 'Container', '')));
         $plain = array_intersect($kinds, ['mp3', 'm4a', 'mp4', 'aac', 'flac', 'ogg', 'opus', 'wav']);
         $artists = get($raw, 'Artists', []);
@@ -230,6 +551,7 @@ function read_songs($server, $user)
             'year' => get($raw, 'ProductionYear') ?: 0,
             'length' => intdiv(get($raw, 'RunTimeTicks', 0), 10000000),
             'url' => "{$server['address']}/Audio/" . rawurlencode($raw['Id']) . "/$how",
+            'genres' => get($raw, 'Genres') ?: [],
             'cover' => $album ? "{$server['address']}/Items/$album/Images/Primary?maxWidth=420" : null,
         ];
     }
@@ -249,9 +571,7 @@ function anime_ids($server, $user)
         }
         foreach ($wanted as $query) {
             $query += ['userId' => $user, 'recursive' => 'true', 'includeItemTypes' => 'Movie,Series'];
-            $path = '/Items?' . http_build_query($query);
-            $page = get(ask_jellyfin($server['address'], $path, $server['token']), 'Items', []);
-            $found += array_flip(array_column($page, 'Id'));
+            $found += array_flip(array_column(read_pages($server, '/Items', $query, 1000), 'Id'));
         }
     } catch (Problem $error) {
         // they show up as normal movies and series then
@@ -285,5 +605,13 @@ function forget_added($id)
 {
     foreach (["added-$id", "items-$id", "items-$id-songs"] as $name) {
         @unlink(dirname(__DIR__) . "/private/$name.php");
+    }
+    forget_titles($id);
+}
+
+function forget_titles($id)
+{
+    foreach (['titles.php', 'reading.php', 'reading.php.lock'] as $name) {
+        @unlink(dirname(__DIR__) . "/private/items-$id-$name");
     }
 }

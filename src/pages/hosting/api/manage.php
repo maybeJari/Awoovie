@@ -126,7 +126,7 @@ function jellyfin_list($jellyfins)
             'access' => $server['access'],
             'people' => count($server['people']),
             'convert' => $server['convert'],
-            'files' => count(items($id)),
+            'files' => get($server, 'big') ?: count(items($id)),
             'online' => $up[$checks[$id]],
             'error' => '',
         ];

@@ -4,10 +4,7 @@ if (!session()) {
     header('Location: login.php');
     exit();
 }
-$tabs = array_filter(['external', 'jellyfin'], function ($tab) {
-    global $site;
-    return $site[$tab];
-});
+$tabs = array_keys(array_filter(['external' => $site['external'], 'other-servers' => $site['jellyfin']]));
 foreach ($site['jellyfin'] ? $jellyfins : [] as $id => $server) {
     if (may_watch($server, session()['user']) && songs($id)) {
         $tabs[] = 'music';

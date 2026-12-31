@@ -70,10 +70,18 @@ const pageMenu = () => [
 function titleMenu(key) {
   const t = everything().find((n) => n.key === key);
   if (!t) return pageMenu();
+  if (t.closed)
+    return [
+      ['Watch', () => watchClosed(t)],
+      ['Details', () => open(t)],
+      [''],
+      ['Refresh', () => $('refresh').click()],
+    ];
   const plays = (f) => f.converted || playable(f);
   // where you left off, or the first one
   const f = t.files.find((f) => plays(f) && progress(f) < 0.95) || t.files.find(plays) || t.files[0];
-  const which = t.kind === 'tv' && f ? ' ' + episode(f) : '';
+  if (!f) return [['Details', () => open(t)]];
+  const which = t.kind === 'tv' ? ' ' + episode(f) : '';
   return [
     [(progress(f) > 0.01 ? 'Continue' : 'Watch') + which, () => watch(f), plays(f)],
     ['Details', () => open(t)],
@@ -82,6 +90,14 @@ function titleMenu(key) {
     [''],
     ['Refresh', () => $('refresh').click()],
   ];
+}
+// its files are not here before someone wants them
+async function watchClosed(t) {
+  toast('Loading…');
+  await askPlugins('files', t);
+  const plays = t.files.filter(playable);
+  if (!plays.length) return open(t);
+  watch(plays.find((f) => progress(f) < 0.95) || plays[0]);
 }
 $('stage').menu = () => [
   [video.paused ? 'Play' : 'Pause', toggle],

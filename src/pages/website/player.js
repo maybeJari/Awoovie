@@ -2,7 +2,9 @@
 class LiveStream {
   constructor(source, failed) {
     Object.assign(this, source, { failed });
-    if (NATIVE_HLS) {
+    // the pieces can come from another server than the page
+    if (this.native) video.crossOrigin = 'anonymous';
+    if (NATIVE_HLS || this.native) {
       video.src = this.playlist;
       return;
     }
@@ -123,6 +125,7 @@ async function convertLive(at, tried = 0) {
   now.live?.stop();
   now.live = null;
   now.tried = tried;
+  video.removeAttribute('crossorigin');
   if (!who) return showError(mine.busy);
   stage.classList.add('loading');
   const next = () => {
@@ -149,6 +152,7 @@ async function setSource(at) {
     { file, original } = now;
   now.live?.stop();
   now.live = null;
+  video.removeAttribute('crossorigin');
   video.onloadedmetadata = () => {
     if (at) video.currentTime = at;
   };
@@ -165,7 +169,8 @@ async function setSource(at) {
   else video.src = original ? new URL(file.source.url, home).href : fileUrl(file);
   video.play().catch(() => {});
 }
-function showError(busy) {
+async function showError(busy) {
+  const mine = now;
   stage.classList.remove('loading');
   wake();
   $('ptitle').textContent = busy
@@ -175,6 +180,8 @@ function showError(busy) {
       : now.original
         ? 'The original could not be played.' + (now.file.converted ? ' Switch to Converted.' : '')
         : 'This video could not be played. It may have been deleted.';
+  const known = now.file.server && (await Promise.resolve(askPlugins('problem', now.file)).catch(() => ''));
+  if (known && now === mine) $('ptitle').textContent = known;
 }
 // tells the server's log what is on, a paused video still counts
 const thisPage = Math.random().toString(36).slice(2);
@@ -203,7 +210,8 @@ function mediaKeys() {
       title: now.title.title,
       season: now.file.season,
       episode: now.file.episode,
-      image: now.title.poster,
+      // the one of the title can be at the server of someone else, others should not see where that is
+      image: now.file.server ? now.file.poster : now.title.poster,
     },
   );
   if (!('mediaSession' in navigator)) return;

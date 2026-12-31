@@ -520,6 +520,7 @@ def pending_items(cfg, sources, items, posters, origins):
                 "source": None if busy else origins.web_source(f["path"], cfg["source_dir"]),
                 "download": busy,
                 "poster": posters.url(info),
+                "genres": posters.genres(info),
                 "key": posters.key(info),
             }
         )
@@ -567,6 +568,7 @@ def build_library(cfg, posters, origins):
                 "added": int(stat.st_mtime),
                 "source": origins.web_source(origins.get(name), cfg["source_dir"]),
                 "poster": posters.url(info),
+                "genres": posters.genres(info),
                 "key": posters.key(info),
             }
         )

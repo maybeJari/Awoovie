@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler
 
 from website import hosting
 from video import media
-from core.pluginhost import Offline, Pass, Redirect, Reply, Request, host
+from core.pluginhost import Offline, Pass, Redirect, Reply, Request, asking, host
 from website.services import front, website
 from core.settings import PUBLIC_FILES, RESOURCES, SITE, config
 from video.streams import Busy, Moved
@@ -267,6 +267,14 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
 
         def log_message(self, *args):
             pass
+
+        def parse_request(self):
+            asking.ip = ""
+            if not super().parse_request():
+                return False
+            # programs on this pc have no name here, they work for someone else
+            asking.ip = self._client() if self.headers.get("X-Forwarded-For") else ""
+            return True
 
         def _token(self):
             m = re.search(rf"(?:^|;\s*){COOKIE}=([\w-]+)", self.headers.get("Cookie", ""))
@@ -693,6 +701,13 @@ def make_handler(sessions, accounts, actions, links, verify_port, log):
                 except LookupError as error:
                     return self._json(404, {"error": str(error)})
                 return self._json(200, {"url": url})
+            if path == "/web/about":
+                if not signed_in:
+                    return self._json(401, {"error": "Sign in again"})
+                try:
+                    return self._json(200, actions.about(self._query().get("key", "")))
+                except LookupError as error:
+                    return self._json(404, {"error": str(error)})
             if path == "/web/picture":
                 wanted = self._query().get("of", "")
                 if not signed_in or not PICTURE.fullmatch(wanted):

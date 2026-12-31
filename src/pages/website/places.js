@@ -116,7 +116,7 @@ function upNext(t) {
 let resumeDrawn = '';
 function drawResume() {
   const wanted = filter === 'all' && !$('q').value.trim();
-  const list = !wanted ? [] : offline ? jelly.titles : $('nojelly').checked ? titles : everything();
+  const list = !wanted ? [] : offline ? jelly.titles : library();
   const found = list.map(upNext).filter(Boolean);
   found.sort((a, b) => b.when - a.when);
   $('resume').hidden = !found.length;

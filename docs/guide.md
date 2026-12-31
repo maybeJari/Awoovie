@@ -193,13 +193,38 @@ them, so links you copied earlier keep working.
 Anime is kept out of Movies and Series. The app finds out by itself, with TMDB (if
 you added a key), TVmaze and AniList. Everything inside a folder with "anime" in its
 name counts as anime too. To correct one, click it on the Posters tab in the app.
-On a Jellyfin it goes by the Anime genre or tag, or a library with anime in its name.
+On another server it goes by the Anime genre or tag, or a library with anime in its name.
 
 ## External tab
 
 Free films from Blender Studio, the Internet Archive, Wikimedia Commons, the
 Wellcome Collection and NASA. They stream from those sites, not from this PC.
 Turn it off with External on the Plugins tab.
+
+### Big libraries
+
+A new server is added right away and its library loads in the background, so you can close the window. When it has
+more than 8,000 movies and episodes, Awoovie only reads its titles. The episodes of a series load when someone opens
+it. New titles show up within about an hour, and the hosted website gets the list once a day. A library this big is
+left out of IPTV apps, because those ask for everything at once.
+
+### Where posters come from
+
+Posters and covers load straight from the other server, not through your PC, when its address starts with https and
+its owner lets it convert videos or turned on Works While the Host Is Offline. People it is shared with can then see its
+address. Otherwise they come through your PC, which does not save them.
+
+## Other people's servers and genres in the tabs
+
+When someone shares a server with you, its movies, series and anime are in those tabs too. "Hide Other Servers"
+next to the search leaves them out on every tab, and the browser remembers it. The switch is only there when a tab
+has something from another server.
+
+The genre list next to it shows what is in the open tab, and a title shows its years, age rating, ratings and
+description when you open it. For your own movies and series these come from TMDB if you added a key, otherwise from
+TVmaze for series and Wikipedia for movies. They are looked up in the background, so a large library takes a while.
+Ratings from Wikipedia can be some years old. For titles on other servers they come from those servers, with the
+pre-release version of Other Servers. Music and Books have the list and the switch in their pre-release version, from the tags in the files.
 
 ## Music
 
@@ -306,6 +331,7 @@ until they refresh it. Jellyfins that need the host are only in this PC's list.
 
 ## Jellyfin
 
+The pre-release version of this plugin is called Other Servers and also takes a Silo, see below.
 Everyone with an account can add their own Jellyfin on the Jellyfin tab of the web
 page (My Jellyfin). They choose who can watch it: only them, everyone here, or
 people they name. Their address must work from outside their home. The videos go
@@ -337,6 +363,31 @@ Jellyfins can also be added, changed and removed on the hosted website while thi
 is off. Changing one needs signing in to it again. The app takes that over when it is
 back.
 
+## Other Servers
+
+Choose "Use Pre-Release Version" in the settings of Jellyfin on the Plugins tab to get it. The servers people
+added stay, and the tab is called Other Servers. In its settings you choose which kinds can be used: Jellyfin,
+Silo or both. A kind that is off is hidden, its servers are kept.
+
+To add a Silo, open My Servers on the web page and type any of its addresses: the one of its website, a CDN one
+or the one for Jellyfin apps. Awoovie talks to the last one. When you type another, it signs in there for a
+moment to find out which one that is, so videos always come from the address for Jellyfin apps. The owner of the
+Silo has to have that part turned on. If the account has several profiles, type the username as
+account#Profile. A Silo can convert, plays in VRChat and has no music or books here. With your own web hosting it can also be
+added and watched while this PC is off. Its address then has to work from outside. The hosting keeps the key of
+the account for that, and every player gets an address for only one video, which works for a day.
+
+Books from a Jellyfin are in the Books tab when you also use the pre-release version of Books. This PC keeps a copy
+of the ones people read, up to 3 GB. Books don't work while this PC is off.
+
+Each owner can set the most streams at the same time from their server, and the most conversions by it:
+
+- What this PC converts is one stream, no matter how many watch it together in VRChat.
+- When players connect straight to the server, everyone in the VRChat world counts. This PC does not hear when
+  such a player stops, so it counts until the video would be over or that person starts another one.
+- When the server has no conversions left, this PC converts if the owner allows both.
+- Only videos count, not music. Watching on the server itself or in other apps doesn't count either.
+
 ## Website on your own web hosting
 
 The pages and the sign-in move there, videos still come from this PC. People can
@@ -356,7 +407,7 @@ newer on the hosting.
    version 1.1.0 or older before? Then delete the old files first, except the folder `private`.
 
 When this PC or the server is off, the website says "Host Server is Offline" where
-your own files are needed. The External and Jellyfin tabs keep working.
+your own files are needed. The External and Jellyfin (or Other Servers) tabs keep working.
 The app shows both under Local Web Server and Online Web Server.
 You can turn on both before the hosting details are ready. This PC then works on
 its own and the app shows the online one as Not Connected.

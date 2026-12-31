@@ -48,6 +48,26 @@ settings in the app. The invite link of a watch party then opens a page where th
 - With your own web hosting it also works while this PC is off. Stars you press then are saved in that browser, and
   in your account when the PC is back.
 
+**Other Servers** is the next version of Jellyfin. It also takes a Silo, and its settings in the app have a switch for
+each kind of server. Everything people added stays. Under My Servers on the website, each owner can limit how many
+streams and conversions run on their server at the same time. The [guide](../docs/guide.md#other-servers) has more.
+
+- It needs Awoovie 1.3.0-pre_release.2.
+- A Silo also plays in VRChat, and while the host is off with your own web hosting. It has no music.
+
+- A Silo can be added with the address of its website, its CDN one or the one for Jellyfin apps.
+- Big libraries load in the background. With more than 8,000 movies and episodes only the titles are read, and the
+  episodes of a series when someone opens it.
+- Posters and covers come straight from the other server when its owner turned on links to it.
+- Movies and series show the description, ratings, age rating and years from their server.
+- Books from a Jellyfin are in the Books tab, with the pre-release version of Books.
+
+**Books** and **Music** have a list of genres and the switch "Hide Other Servers", and show an icon when they are
+empty. Books also shows and opens the books from Jellyfins that people share. All files are read once more after
+the update, to find their genres.
+
+- They need Awoovie 1.3.0-pre_release.2.
+
 **External** has a category for anime: about 40 free films from Wikimedia Commons, most of them shorts from 1907 to
 1952. The list is picked by hand, because many files elsewhere that say they are free are not. They have no English
 subtitles, and they are WebM files, which may not play in VRChat.

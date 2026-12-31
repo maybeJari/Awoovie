@@ -115,8 +115,8 @@ Python is formatted with `black -l 110`, the pages with
 own licenses. [PDF.js](https://mozilla.github.io/pdf.js/) by Mozilla is included under the Apache
 License 2.0, see [pdf-license.txt](src/pages/public/pdf-license.txt).
 
-Posters come from TMDB, TVmaze, Wikipedia and iTunes. This product uses the TMDB API but is not
-endorsed or certified by TMDB. Awoovie is not connected to VRChat, Jellyfin or Cloudflare.
+Posters and descriptions come from TMDB, TVmaze, Wikipedia, Wikidata and iTunes. This product uses the TMDB API but is not
+endorsed or certified by TMDB. Awoovie is not connected to VRChat, Jellyfin, Silo or Cloudflare.
 
 ## License
 

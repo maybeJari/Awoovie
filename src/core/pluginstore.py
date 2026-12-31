@@ -19,13 +19,13 @@ from core.pluginhost import (
     MANIFEST,
     check_manifest,
     discard,
+    fits,
     full_id,
     github,
     host,
     is_link,
     is_ours,
     move,
-    numbers,
     read_manifest,
     version_order,
 )
@@ -120,7 +120,7 @@ def newest(entry, early):
 
     def order(one):
         about = one[0]
-        usable = is_newer(about, entry, early) and numbers(about["app"]) <= numbers(VERSION)
+        usable = is_newer(about, entry, early) and fits(about)
         return usable, version_order(about["version"])
 
     return max(found, key=order)
@@ -129,7 +129,7 @@ def newest(entry, early):
 def offer(about, link):
     # how a pre-release plugin is shown before someone adds it
     shown = {k: about[k] for k in ("name", "version", "description", "app")}
-    return {**shown, "id": full_id(about), "link": link, "fits": numbers(about["app"]) <= numbers(VERSION)}
+    return {**shown, "id": full_id(about), "link": link, "fits": fits(about)}
 
 
 def fetch(link, target):
@@ -222,7 +222,7 @@ class Store:
         here = host.early_folder(entry.own_id)
         if here:
             about = read_manifest(here)
-            found = about["version"] if numbers(about["app"]) <= numbers(VERSION) else ""
+            found = about["version"] if fits(about) else ""
         else:
             found = self.previews.get(entry.own_id, "")
         return found if found and is_newer({"version": found}, entry, True) else ""
@@ -261,7 +261,7 @@ class Store:
                 if about["id"] != entry.own_id:
                     return "", "Another plugin is at its GitHub link now"
                 newer = is_newer(about, entry, entry.wants_early)
-                if newer and numbers(about["app"]) > numbers(VERSION):
+                if newer and not fits(about):
                     return "", f"{about['version']} needs Awoovie {about['app']}"
                 return about["version"] if newer else "", ""
             except LimitReached as error:
@@ -271,7 +271,10 @@ class Store:
             except Exception as error:
                 log(f"Could not check {entry.about['name']} for updates", "warning", error, simple=False)
                 done = done and isinstance(error, (LookupError, ValueError))
-                return "", "Not found on GitHub" if isinstance(error, LookupError) else str(error)
+                if isinstance(error, LookupError):
+                    # one that is new in a pre-release of the app has no stable version there yet
+                    return "", "" if entry.bundled else "Not found on GitHub"
+                return "", str(error)
 
         def look_early(name):
             before = self.previews.get(name, "")
@@ -279,7 +282,7 @@ class Store:
                 return before
             try:
                 about = published(f"{EARLY}/{name}")
-                return about["version"] if numbers(about["app"]) <= numbers(VERSION) else ""
+                return about["version"] if fits(about) else ""
             except LimitReached as error:
                 self.limited = error.until
             except (LookupError, ValueError):
@@ -459,7 +462,7 @@ class Store:
             name = full_id(about)
             if old and about["id"] != old.own_id:
                 raise ValueError("Another plugin is at this GitHub link")
-            if numbers(about["app"]) > numbers(VERSION):
+            if not fits(about):
                 raise ValueError(f"This plugin needs Awoovie {about['app']} or newer")
             if not old:
                 if any(e.bundled and full_id(e.about) == name for e in host.entries.values()):

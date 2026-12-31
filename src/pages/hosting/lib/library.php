@@ -1,5 +1,5 @@
 <?php
-// Jellyfins that may be watched without the media server
+// other servers that may be watched without the media server
 require_once __DIR__ . '/auth.php';
 
 function uploaded()
@@ -42,7 +42,22 @@ function items($id)
     global $jellyfins;
     $name = empty($jellyfins[$id]['waiting']) ? 'jellyfin' : 'items';
     $file = dirname(__DIR__) . "/private/$name-$id.php";
+    return (is_file($file) ? require $file : []) + opened($id);
+}
+
+// the videos of titles that were opened here, only a big library has them
+function opened($id)
+{
+    $file = dirname(__DIR__) . "/private/opened-$id.php";
     return is_file($file) ? require $file : [];
+}
+
+// all titles of a library that is too big to have every file here, see big.py of Other Servers
+function titles_file($id)
+{
+    global $jellyfins;
+    $name = empty($jellyfins[$id]['waiting']) ? 'jellyfin' : 'items';
+    return dirname(__DIR__) . "/private/$name-$id-titles.php";
 }
 
 function songs($id)
@@ -80,6 +95,11 @@ function find_song($code, $user)
     return null;
 }
 
+function get($data, $key, $other = null)
+{
+    return isset($data[$key]) ? $data[$key] : $other;
+}
+
 class Problem extends Exception
 {
 }
@@ -90,7 +110,7 @@ function public_ip($host)
     $flags = FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE;
     $ip = gethostbyname($host);
     if (!filter_var($ip, FILTER_VALIDATE_IP)) {
-        throw new Problem('This Jellyfin was not found. Check the address.');
+        throw new Problem('This server was not found. Check the address.');
     }
     if (!filter_var($ip, FILTER_VALIDATE_IP, $flags) || preg_match('/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./', $ip)) {
         throw new Problem('Use an address that works from outside, not a home network address');

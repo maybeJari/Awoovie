@@ -144,7 +144,8 @@ http://:{int(config['port'])} {{
             uri /auth/check
         }}
         encode gzip
-        header Cache-Control "private, no-cache"
+        # only where the app does not say something else, two of them would mean that nothing is kept
+        header ?Cache-Control "private, no-cache"
         header /posters/* Cache-Control "private, max-age=2592000"
         header /covers/* Cache-Control "private, max-age=86400"
         @app path /web/* /admin /admin/*

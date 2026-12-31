@@ -50,7 +50,7 @@ async function joinRoom(id) {
   try {
     const state = await askRoom(id + '/join');
     if (!everything().some((t) => t.files.some((f) => placeKey(f) === state.file)))
-      await Promise.allSettled(tellPlugins('load'));
+      await Promise.allSettled(tellPlugins('load', state.file));
     enterRoom(state);
   } catch (e) {
     toast(offline ? 'Host Server is Offline' : e.message);
@@ -95,6 +95,7 @@ async function listenToRoom(mine) {
     await new Promise((done) => setTimeout(done, 1500));
   }
 }
+let looked = '';
 function applyRoom(state) {
   if (!room || state.id !== room.id || state.mark < room.mark) return;
   const news = state.mark > room.mark && room.mark;
@@ -106,6 +107,11 @@ function applyRoom(state) {
     for (const f of t.files)
       if (placeKey(f) === room.file && (f.converted || playable(f)))
         return now ? location.replace('#' + address(f)) : openFromRoom(address(f));
+  // its title may be one that nobody has opened here yet
+  if (looked !== room.file) {
+    looked = room.file;
+    return Promise.allSettled(tellPlugins('load', looked)).then(() => applyRoom({ ...state, note: '' }));
+  }
   toast('This video can not be played here');
   leaveRoom();
 }

@@ -67,7 +67,12 @@ function with_changes($site)
                 unset($site['accounts'][$user]);
                 break;
             case 'plugin_toggle':
-                $names = ['external' => 'external', 'jellyfin' => 'jellyfin', 'iptv' => 'iptv', 'invites' => 'signup'];
+                $names = [
+                    'external' => 'external',
+                    'other-servers' => 'jellyfin',
+                    'iptv' => 'iptv',
+                    'invites' => 'signup',
+                ];
                 if (isset($names[$about['id']])) {
                     $site[$names[$about['id']]] = $about['on'];
                 }

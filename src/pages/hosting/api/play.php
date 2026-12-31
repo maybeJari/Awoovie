@@ -1,7 +1,12 @@
 <?php
-// Sends a player to the Jellyfin that has the video. Nothing is streamed through here.
-require dirname(__DIR__) . '/lib/library.php';
+// Sends a player to the server that has the video. Nothing is streamed through here.
+require dirname(__DIR__) . '/lib/client.php';
+require dirname(__DIR__) . '/lib/room.php';
 header('Access-Control-Allow-Origin: *');
+// a server that does not answer, or that can't play this
+set_exception_handler(function () {
+    http_response_code(502);
+});
 $parts = explode('.', isset($_GET['key']) ? (string) $_GET['key'] : '', 5);
 $file = isset($_GET['file']) ? (string) $_GET['file'] : '';
 if (count($parts) !== 5) {
@@ -29,27 +34,51 @@ if (!isset($items[$code])) {
     http_response_code(404);
     exit();
 }
-$remote = $items[$code]['remote'];
+$item = $items[$code];
+$remote = $item['remote'];
+$silo = get($server, 'kind') === 'silo';
 $video = $server['address'] . '/Videos/' . rawurlencode($remote['item']);
+// the website says which of its pages plays it, and goes on to say so. Others are known by their address
+$page = isset($_GET['page']) && preg_match('/^\w{1,20}$/D', (string) $_GET['page']) ? $_GET['page'] : '';
+$player = $page ?: substr(sign('player.' . $_SERVER['REMOTE_ADDR']), 0, 16);
+$take = function ($kind) use ($id, $server, $code, $player, $page, $item) {
+    return take_room($server + ['id' => $id], $kind, $code, $player, $page, $item['length']);
+};
 if (preg_match('/^(\d{1,4})\.srt$/', $file, $m)) {
     $media = rawurlencode($remote['media']);
-    header("Location: $video/$media/Subtitles/{$m[1]}/0/Stream.srt", true, 302);
-} elseif ($items[$code]['link'] === 'mp4') {
-    $query = http_build_query(['static' => 'true', 'mediaSourceId' => $remote['media']]);
-    header("Location: $video/stream.mp4?$query", true, 302);
+    $query = $silo ? '?' . http_build_query(['PlaySessionId' => silo_play($server, $remote, false)['PlaySessionId']]) : '';
+    header("Location: $video/$media/Subtitles/{$m[1]}/0/Stream.srt$query", true, 302);
+} elseif ($item['link'] === 'mp4') {
+    if (!$take('stream')) {
+        http_response_code(503);
+        exit();
+    }
+    $query = ['static' => 'true', 'mediaSourceId' => $remote['media']];
+    if ($silo) {
+        $query['PlaySessionId'] = silo_play($server, $remote, false)['PlaySessionId'];
+    }
+    header("Location: $video/stream.mp4?" . http_build_query($query), true, 302);
 } else {
     $only = isset($_GET['only']) ? $_GET['only'] : '';
     $parts = isset($_GET['parts']) && $_GET['parts'] === 'mp4' ? 'mp4' : 'ts';
+    // the host may not know a video that was opened here
+    $who = converter($server, isset($item['here']) ? 'jellyfin' : $only, $take);
+    if (!$who) {
+        http_response_code(503);
+        exit();
+    }
+    $list = $who !== 'host' && $silo ? silo_playlist($server, $remote, $parts) : '';
     header('Content-Type: application/vnd.apple.mpegurl');
+    if ($list) {
+        exit($list);
+    }
     echo "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8192000\n";
-    echo converter($server, $only, $code, $user) === 'host'
-        ? host_address($code, $user)
-        : jellyfin_address($server, $video, $remote, $parts);
+    echo $who === 'host' ? host_address($code, $user) : jellyfin_address($server, $video, $remote, $parts);
     echo "\n";
 }
 
-// the owner of the Jellyfin chooses who converts, and who is tried first
-function converter($server, $only, $code, $user)
+// the owner of the server chooses who converts, and who is tried first. Empty when nobody has room
+function converter($server, $only, $take)
 {
     global $site;
     $orders = [
@@ -59,13 +88,17 @@ function converter($server, $only, $code, $user)
     ];
     $order = $orders[$server['convert']];
     if ($only && in_array($only, $order, true)) {
-        return $only;
+        $order = [$only];
     }
-    if (count($order) === 1) {
-        return $order[0];
+    foreach ($order as $n => $who) {
+        $check = $who === 'host' ? "{$site['home']}/stream/ready" : "{$server['address']}/System/Info/Public";
+        $last = $n === count($order) - 1;
+        // the host counts what goes through it by itself
+        if (($last || answers($check)) && ($who === 'host' || $take('transcode'))) {
+            return $who;
+        }
     }
-    $check = $order[0] === 'host' ? "{$site['home']}/stream/ready" : "{$server['address']}/System/Info/Public";
-    return answers($check) ? $order[0] : $order[1];
+    return '';
 }
 
 function host_address($code, $user)

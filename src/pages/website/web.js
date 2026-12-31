@@ -60,22 +60,103 @@ function heading(title, url, sub, ...actions) {
 function aboutTitle(t) {
   const known = t.files.map((f) => f.length || 0).filter(Boolean);
   if (t.kind !== 'tv') return [t.year || 'Movie', lasts(Math.max(0, ...known))].filter(Boolean).join(' · ');
-  const count = `${t.files.length} Episode${t.files.length === 1 ? '' : 's'}`;
-  if (!known.length) return count;
+  const all = t.files.length || t.count;
+  if (!known.length) return all ? count(all, 'Episode') : 'Series';
   known.sort((a, b) => a - b);
   // the middle one, so a long finale does not count for all of them
-  return `${count} · ${lasts(known[Math.floor(known.length / 2)])}${t.files.length > 1 ? ' Each' : ''}`;
+  return `${count(all, 'Episode')} · ${lasts(known[Math.floor(known.length / 2)])}${t.files.length > 1 ? ' Each' : ''}`;
+}
+const count = (n, name) => `${n} ${name}${n === 1 ? '' : 's'}`;
+// ---- description, ratings and the rest above the files, asked for when someone opens a title
+const abouts = new Map();
+async function findAbout(t) {
+  const asked = t.server
+    ? askPlugins('about', t)
+    : ask('web/about?' + new URLSearchParams({ key: t.key })).then((r) => (r.ok ? r.json() : null));
+  const about = await Promise.resolve(asked).catch(() => null);
+  abouts.set(t.key, about || {});
+  // the source may answer later
+  if (!about?.text) setTimeout(() => abouts.delete(t.key), 60000);
+  if (shownTitle === t.key && $('dlg').open) open(everything().find((n) => n.key === t.key) || t);
+}
+function aboutBox(t) {
+  const known = abouts.get(t.key);
+  if (!known) {
+    abouts.set(t.key, {});
+    findAbout(t);
+  }
+  const about = known || {},
+    tv = t.kind === 'tv',
+    from = about.from || t.year || '';
+  const until = !tv || !from ? '' : about.going ? '–' : about.to && about.to !== from ? '–' + about.to : '';
+  const seasons = new Set(t.files.map((f) => f.season).filter(Boolean)).size;
+  const facts = [
+    from && from + until,
+    about.age,
+    tv && seasons && count(seasons, 'Season'),
+    tv && (t.files.length || t.count) && count(t.files.length || t.count, 'Episode'),
+  ].filter(Boolean);
+  const genres = genresOf(about.genres?.length ? about.genres : t.genres);
+  return el(
+    'div',
+    { className: 'about-title' },
+    ...(about.tagline ? [el('i', { textContent: about.tagline })] : []),
+    ...(facts.length
+      ? [el('div', { className: 'facts' }, ...facts.map((textContent) => el('span', { textContent })))]
+      : []),
+    ...(about.ratings?.length
+      ? [
+          el(
+            'div',
+            { className: 'ratings' },
+            ...about.ratings.map(([source, value]) =>
+              el('span', {}, el('small', { textContent: source }), el('b', { textContent: value })),
+            ),
+          ),
+        ]
+      : []),
+    ...(about.text ? [el('p', { textContent: about.text })] : []),
+    ...(genres.length ? [el('div', { className: 'meta', textContent: genres.join(' · ') })] : []),
+  );
+}
+// under the name: what it is, who made it and how long it is
+function kindOf(t) {
+  const network = abouts.get(t.key)?.network,
+    length = aboutTitle(t).split(' · ')[1];
+  return [t.kind === 'tv' ? 'Series' : 'Movie', network, length].filter(Boolean).join(' · ');
 }
 function open(t) {
   shownTitle = t.key;
   const d = $('dlg'),
     at = d.scrollTop;
   d.replaceChildren(
-    heading(t.title, t.poster, aboutTitle(t), ...tellPlugins('titleButtons', t).flat()),
+    heading(t.title, t.poster, kindOf(t), ...tellPlugins('titleButtons', t).flat()),
+    aboutBox(t),
     ...t.files.map(row),
+    ...(t.closed || !t.files.length ? [el('p', { className: 'meta', textContent: filesNote(t) })] : []),
   );
   showSheet();
   d.scrollTop = at;
+  if (t.server && !opening.has(t.key)) findFiles(t);
+}
+// titles of big libraries come without their files, a plugin gets them when someone opens one
+const opening = new Map(); // what went wrong, or empty while they load
+const filesNote = (t) =>
+  opening.get(t.key) ||
+  (!t.closed ? 'Nothing here can be played.' : t.kind === 'tv' ? 'Loading Episodes…' : 'Loading…');
+async function findFiles(t) {
+  const asked = askPlugins('files', t),
+    before = t.files;
+  opening.set(t.key, '');
+  try {
+    await asked;
+  } catch (e) {
+    opening.set(t.key, e.message);
+  }
+  const latest = everything().find((n) => n.key === t.key) || t;
+  if (shownTitle === t.key && $('dlg').open && (opening.get(t.key) || latest.files !== before || !before.length))
+    open(latest);
+  opening.delete(t.key);
 }
 const downloadText = (d) =>
   (d.active ? 'Downloading' : 'Download Not Finished') + (d.percent === null ? '' : `, About ${d.percent}%`);
@@ -261,6 +342,98 @@ const TYPES = {
   'anime-movie': (t) => t.kind === 'movie' && t.anime,
   'anime-tv': (t) => t.kind === 'tv' && t.anime,
 };
+// titles, music and books from the servers of others can be left out, on every tab that has them
+const hidesOthers = () => $('nojelly').checked;
+const library = () => (hidesOthers() ? titles : everything());
+// a list in the order someone chose, kept until there is another list. Big ones take a moment
+const byName = new Intl.Collator(undefined, { numeric: true }).compare;
+const inOrder = new WeakMap();
+function sorted(list, how) {
+  if (!inOrder.has(list)) inOrder.set(list, {});
+  const kept = inOrder.get(list);
+  kept[how] ||= [...list].sort(
+    how === 'new' ? (a, b) => b.added - a.added : (a, b) => byName(a.title, b.title),
+  );
+  return kept[how];
+}
+// what the search looks through
+const wordsOf = (t) =>
+  (t.words ||= (t.title + ' ' + t.files.map((f) => f.name || f.file).join(' ')).toLowerCase());
+
+// ---- genres. Every source has its own names for them
+const SAME_GENRES = {
+  'sci-fi': 'Science Fiction',
+  scifi: 'Science Fiction',
+  'science-fiction': 'Science Fiction',
+  sf: 'Science Fiction',
+  'sci-fi & fantasy': 'Science Fiction/Fantasy',
+  'action & adventure': 'Action/Adventure',
+  'war & politics': 'War/Politics',
+  'kids & family': 'Kids/Family',
+  children: 'Kids',
+  "children's": 'Kids',
+  animated: 'Animation',
+  musical: 'Music',
+  documentaries: 'Documentary',
+  'hip hop': 'Hip-Hop',
+};
+const cleanGenres = new Map(), // from what a source said to the names shown
+  cleanLists = new WeakMap(); // the same for a list that many titles share
+function genresOf(names) {
+  if (!names) return [];
+  if (!cleanLists.has(names)) cleanLists.set(names, cleanNames(names));
+  return cleanLists.get(names);
+}
+function cleanNames(names) {
+  const known = JSON.stringify(names || []);
+  if (!cleanGenres.has(known)) {
+    const found = (names || [])
+      .flatMap((n) => String(n).split(/\s*(?:[;,|/]|--|\0)\s*/))
+      .flatMap((n) => (SAME_GENRES[n.trim().toLowerCase()] || n.trim()).split('/'))
+      .filter((n) => n && n.length <= 30)
+      .map((n) => n[0].toUpperCase() + n.slice(1));
+    cleanGenres.set(known, [...new Set(found)]);
+  }
+  return cleanGenres.get(known);
+}
+const GENRES_SHOWN = 60; // books can have hundreds
+let pickedGenre = '',
+  genresDrawn = '';
+// fills the list with what is in this tab, and gives back the ones that fit the choice
+function withGenre(list, namesOf = (t) => t.genres) {
+  const counts = new Map(),
+    lists = new Map(); // how many have the same ones, there are far fewer of those than titles
+  for (const t of list) {
+    const names = genresOf(namesOf(t));
+    lists.set(names, (lists.get(names) || 0) + 1);
+  }
+  for (const [names, n] of lists)
+    for (const name of names) {
+      const key = name.toLowerCase(),
+        c = counts.get(key) || { name, n: 0 };
+      c.n += n;
+      counts.set(key, c);
+    }
+  const found = [...counts].sort((a, b) => b[1].n - a[1].n).slice(0, GENRES_SHOWN);
+  // the chosen one stays in the list, also when others have more
+  if (counts.has(pickedGenre) && !found.some(([key]) => key === pickedGenre))
+    found.push([pickedGenre, counts.get(pickedGenre)]);
+  found.sort((a, b) => a[1].name.localeCompare(b[1].name));
+  const chosen = counts.has(pickedGenre) ? pickedGenre : '',
+    drawn = JSON.stringify(found.map(([key, c]) => [key, c.name]));
+  if (drawn !== genresDrawn) {
+    genresDrawn = drawn;
+    $('genre').replaceChildren(
+      el('option', { value: '', textContent: 'All Genres' }),
+      ...found.map(([value, c]) => el('option', { value, textContent: c.name })),
+    );
+  }
+  $('genre').value = chosen;
+  $('genre').hidden = !found.length;
+  if (!chosen) return list;
+  const fits = new Set([...lists.keys()].filter((names) => names.some((n) => n.toLowerCase() === chosen)));
+  return list.filter((t) => fits.has(genresOf(namesOf(t))));
+}
 // whether a plugin has a place where the original plays without converting it first
 const playsLive = (f) => !!askPlugins('live', f);
 // the text in the corner of a card
@@ -270,7 +443,7 @@ function badgeOf(t) {
   if (job) return job.state === 'running' ? `${job.stage || 'Starting'} ${job.progress}%` : 'Waiting';
   const loading =
     t.files.map((f) => f.download).find((d) => d?.active) ||
-    (t.files.every((f) => f.download) && t.files[0].download);
+    (t.files.every((f) => f.download) && t.files[0]?.download);
   if (loading) {
     const percent = loading.percent === null || t.files.length > 1 ? '' : ` ${loading.percent}%`;
     return (loading.active ? 'Downloading' : 'Not Finished') + percent;
@@ -315,21 +488,25 @@ function markCard(card, t) {
   card.live.hidden = !live;
   card.live.title = (all > 1 ? `${live} of ${all} Play` : 'Plays') + ` ${askPlugins('liveText')}`;
 }
+// what the plugin with the servers of others is called, a newer one has another name
+const sharedName = () => $('tabs').querySelector('[data-f=other-servers]')?.textContent.trim() || 'Other Servers';
 function draw() {
   // a plugin draws its tab by itself, or says which titles belong in it
   const tab = openTab(),
     own = !!tab?.draw,
     shared = !!tab?.list,
     mixed = filter === 'all',
-    noJelly = mixed && $('nojelly').checked,
-    onlyShared = mixed && !noJelly && offline && jelly.offline && jelly.titles.length > 0,
+    belongs = (t) => !tab?.shows || tab.shows(t),
+    others = own ? !!tab.others?.() : !shared && jelly.titles.some(belongs),
+    onlyShared = !own && others && !hidesOthers() && offline && jelly.offline,
     blank = offline && !onlyShared && !(hosted && ownTabs.includes(filter));
   showSign(blank && 'hostoff', 'Host Server is Offline');
   drawResume();
   tellPlugins('notFound', '');
   for (const id of ['ready', 'sort']) $(id).hidden = own || blank;
   if (mixed) $('ready').hidden = true;
-  $('hidejelly').hidden = !mixed || !jelly.titles.length;
+  $('genre').hidden = true;
+  $('hidejelly').hidden = !others || (blank && (own || !jelly.offline));
   showControls(blank);
   $('grid').classList.remove('songs');
   if (shared || onlyShared) $('ready').hidden = true;
@@ -350,34 +527,28 @@ function draw() {
     down && `Not answering right now: ${down}.`,
     jelly.titles.length && reading && `Still loading: ${reading}.`,
     jelly.titles.length && shared && tab.nothing?.(),
-    onlyShared && 'Only Jellyfins that work without the host are shown.',
+    onlyShared && 'Only what works without the host is shown.',
   ].filter(Boolean);
   $('sourcefail').hidden = !notes.length;
   $('sourcefail').textContent = notes.join(' ');
   let waiting = '';
-  if (shared && jelly.busy) waiting = 'Loading Jellyfins…';
+  if (shared && jelly.busy) waiting = `Loading ${sharedName()}…`;
   else if (shared && reading && !jelly.titles.length) waiting = `Loading Movies and Series From ${reading}…`;
   else if (!shared && firstLoad) waiting = 'Loading Movies and Series…';
   showLoading(waiting);
   const q = $('q').value.trim().toLowerCase();
   const state = shared || mixed ? '' : $('ready').value;
-  const list = shared ? tab.list() : onlyShared ? jelly.titles : mixed && !noJelly ? everything() : titles;
-  const shown = list.filter(
+  const list = shared ? tab.list() : onlyShared ? jelly.titles : library();
+  const shown = withGenre(sorted(list, $('sort').value).filter(belongs)).filter(
     (t) =>
-      (!tab?.shows || tab.shows(t)) &&
       (!state || (!t.server && t.files.some((f) => f.converted === (state === 'yes')))) &&
-      (t.title + ' ' + t.files.map((f) => f.name || f.file).join(' ')).toLowerCase().includes(q),
-  );
-  shown.sort(
-    $('sort').value === 'new'
-      ? (a, b) => b.added - a.added
-      : (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }),
+      (!q || wordsOf(t).includes(q)),
   );
   const visible = shown.slice(0, fits);
   fillGrid(visible.map(titleEntry), shown.length);
   for (const t of visible) markCard(cards.get(t.key).node, t);
   $('count').textContent = waiting ? '' : `${shown.length} Title${shown.length === 1 ? '' : 's'}`;
-  const sign = !waiting && tab?.sign?.();
+  const sign = !waiting && !shown.length && tab?.sign?.();
   if (sign) showSign(...sign);
   $('empty').hidden = shown.length > 0 || !!waiting || !!sign;
   if (!$('empty').hidden && !shared && !offline) tellPlugins('notFound', $('q').value.trim());
@@ -428,6 +599,10 @@ for (const b of tabButtons)
   };
 $('q').oninput = () => (openTab()?.search ? openTab().search() : draw());
 for (const id of ['sort', 'ready']) $(id).onchange = draw;
+$('genre').onchange = () => {
+  pickedGenre = $('genre').value;
+  draw();
+};
 $('nojelly').checked = store.get('hide-jellyfin') === 'yes';
 $('nojelly').onchange = () => {
   store.set('hide-jellyfin', $('nojelly').checked ? 'yes' : 'no');
@@ -453,12 +628,14 @@ function group(items) {
         poster: f.poster,
         server: f.server,
         anime: false,
+        genres: [],
         added: 0,
         files: [],
       });
     const g = groups.get(f.key);
     g.files.push(f);
     g.anime ||= !!f.anime && plugins.has('anime');
+    if (!g.genres.length) g.genres = f.genres || [];
     g.added = Math.max(g.added, f.added);
   }
   for (const g of groups.values())
@@ -466,11 +643,20 @@ function group(items) {
   return [...groups.values()];
 }
 
-const everything = () => [...titles, ...jelly.titles];
+let both = [],
+  madeFrom = [];
+function everything() {
+  if (madeFrom[0] !== titles || madeFrom[1] !== jelly.titles) {
+    madeFrom = [titles, jelly.titles];
+    both = [...titles, ...jelly.titles];
+  }
+  return both;
+}
 async function route() {
   if (askPlugins('route', location.hash)) return;
   const [, kind, url] = location.hash.match(/^#(watch|original|jellyfin)\/(.+)/) || [];
-  if (kind === 'jellyfin' && !jelly.titles.length) await Promise.allSettled(tellPlugins('load'));
+  const isHere = () => everything().some((t) => t.files.some((f) => f.url === url));
+  if (kind === 'jellyfin' && !isHere()) await Promise.allSettled(tellPlugins('load', url));
   for (const t of everything())
     for (const f of t.files)
       if (f.url === url && (f.converted || playable(f)))

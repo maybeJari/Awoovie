@@ -57,7 +57,10 @@ function showPlaying(player, about) {
   playingIn = about ? player : '';
   const { dataset } = document.documentElement;
   if (!about) return delete dataset.playing;
-  const { id, image, ...rest } = about,
+  const { id, image: shown, ...rest } = about,
+    // others get to see this, so not the address of someone's server. The link goes through this one
+    theirs = jelly.servers.some((s) => s.pictures && shown?.startsWith(s.pictures + '/')),
+    image = theirs ? id && 'cover/' + id : shown,
     show = (image) => (dataset.playing = JSON.stringify({ player, ...rest, image }));
   if (!image || /^https?:/.test(image)) return show(image || '');
   // our own pictures need a sign-in, but there are links for just one of them

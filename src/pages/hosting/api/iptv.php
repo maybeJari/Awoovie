@@ -27,7 +27,8 @@ class Playlist
         }
         unset($item);
         $servers = array_filter($jellyfins, function ($s) use ($user) {
-            return !empty($s['iptv']) && $s['direct'] !== 'off' && may_watch($s, $user);
+            // apps ask for everything at once, which is too much of a big library
+            return !empty($s['iptv']) && empty($s['big']) && $s['direct'] !== 'off' && may_watch($s, $user);
         });
         // only what can be played right now is listed
         $checks = array_map(function ($s) {
