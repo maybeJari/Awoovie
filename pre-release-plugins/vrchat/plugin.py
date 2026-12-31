@@ -205,7 +205,8 @@ class VRChat(Plugin):
         }
 
     def status(self, user):
-        on = self.setting("parties") and converts_live()
+        # without Watch Together there are no parties to send
+        on = bool(self.setting("parties") and converts_live() and self._rooms_of(self.host.on("together")))
         listed = self._listed(user) if on else []
         rooms = self._rooms() if on else {}
         # nothing about the private ones of others

@@ -1,6 +1,15 @@
 // links for video players in VRChat, which can't sign in
 // the original works there too, the server or the jellyfin converts it while it plays
-const works = (f) => f.converted || (!f.download && (f.server || (f.source && status.transcode)));
+function playsLive(f) {
+  if (f.download) return false;
+  if (!f.server) return !offline && !!f.source && status.transcode;
+  if (jelly.servers.find((s) => s.id === f.server)?.error) return false; // it is not answering
+  const { type, video, tenbit, audio } = f.source || {};
+  const plain = type === '.mp4' && video === 'h264' && !tenbit && ['aac', 'mp3', ''].includes(audio);
+  return !!f.link || plain || convertersOf(f).length > 0;
+}
+// whether a link would play right now, everything here only shows when it does
+const works = (f) => (f.converted ? !offline : playsLive(f));
 // a player there only knows the link it was given, so with autoplay the next episodes are in it too
 const autoplay = new Set(JSON.parse(store.get('vrchat-autoplay') || '[]'));
 function goesOn(f) {
@@ -62,6 +71,8 @@ function button(f) {
 let shared = { parties: false, private: false, open: [], listed: [], fits: [], mine: [] };
 const partyBox = el('div', { className: 'vrparty' });
 const partyOn = () => !!party.room && shared.open.includes(party.room.id);
+// not for a video from another server, or in a party of someone who did not send it to VRChat
+const partyFits = () => shared.parties && !offline && !!party.room && shared.fits.includes(party.room.id);
 // the titles that start a party for VRChat when someone plays them, and the video that did it already
 const planned = new Set();
 let begun = null,
@@ -119,7 +130,8 @@ const tryShare = (...how) =>
   });
 function drawShare() {
   drawPlan();
-  if (!shared.parties || !party.room) return partyBox.replaceChildren();
+  // one that is on can always be turned off
+  if (!partyFits() && !(shared.parties && partyOn())) return partyBox.replaceChildren();
   const box = el('input', { type: 'checkbox', checked: partyOn() });
   box.setAttribute('role', 'switch');
   box.onchange = () => {
@@ -129,7 +141,9 @@ function drawShare() {
   partyBox.replaceChildren(
     // only whoever started the party can change it
     ...(party.led ? [] : [el('label', { className: 'toggle' }, box, 'VRChat Watch Party')]),
-    ...(partyOn() ? [el('button', { textContent: 'Copy VRChat Link', onclick: () => tryShare(true) })] : []),
+    ...(partyOn() && partyFits()
+      ? [el('button', { textContent: 'Copy VRChat Link', onclick: () => tryShare(true) })]
+      : []),
   );
 }
 // the same switch on the page of a movie or series, where there is no party yet
@@ -317,15 +331,6 @@ function autoplaySwitch(t) {
   return el('label', { className: 'toggle', style: 'width:fit-content;margin-top:8px', title }, box, text);
 }
 
-// the original plays there too, the server or the jellyfin converts it while it plays
-function playsLive(f) {
-  if (f.download) return false;
-  const { type, video, tenbit, audio } = f.source || {};
-  const plain = type === '.mp4' && video === 'h264' && !tenbit && ['aac', 'mp3', ''].includes(audio);
-  if (f.server) return !!f.link || plain || convertersOf(f).length > 0;
-  return !!f.source && status.transcode;
-}
-
 addPlugin(pluginId, {
   status: showShare,
   live: playsLive,
@@ -341,7 +346,7 @@ addPlugin(pluginId, {
     ['Copy VRChat Link' + (which && ` for${which}`), () => copyLink(f), !!works(f)],
   ],
   playerMenu: () => [
-    ['Copy VRChat Link', () => copyLink(now.file), !!now && !now.title.external],
-    ['Copy VRChat Link for This Party', () => tryShare(true), partyOn()],
+    ['Copy VRChat Link', () => copyLink(now.file), !!now && !now.title.external && works(now.file)],
+    ['Copy VRChat Link for This Party', () => tryShare(true), partyOn() && partyFits()],
   ],
 });
