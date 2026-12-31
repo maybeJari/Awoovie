@@ -401,6 +401,10 @@ account#Profile. A Silo can convert, plays in VRChat and has no music or books h
 added and watched while this PC is off. Its address then has to work from outside. The hosting keeps the key of
 the account for that, and every player gets an address for only one video, which works for a day.
 
+Of a big library the hosting only knows the titles people opened. The first link to a video that was opened just
+now goes to this PC, so it needs this PC to stay on. Copy the link again after a minute for one that also works
+without it.
+
 Books from a Jellyfin are in the Books tab when you also use the pre-release version of Books. This PC keeps a copy
 of the ones people read, up to 3 GB. Books don't work while this PC is off.
 

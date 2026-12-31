@@ -185,7 +185,8 @@ function silo_play($server, $remote, $convert, $parts = 'ts', $burn = null)
             ],
         ] + ($convert && isset($remote['sound']) ? ['AudioStreamIndex' => $remote['sound']] : []),
     );
-    if (!get($answer, 'PlaySessionId')) {
+    // without one when it can't get the subtitles in the picture, silo_playlist tries again without them
+    if (!get($answer, 'PlaySessionId') && $burn === null) {
         throw new Problem('This Silo can\'t play this video');
     }
     return $answer;

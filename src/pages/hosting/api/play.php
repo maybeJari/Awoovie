@@ -48,7 +48,8 @@ if (preg_match('/^(\d{1,4})\.srt$/', $file, $m)) {
     $media = rawurlencode($remote['media']);
     $query = $silo ? '?' . http_build_query(['PlaySessionId' => silo_play($server, $remote, false)['PlaySessionId']]) : '';
     header("Location: $video/$media/Subtitles/{$m[1]}/0/Stream.srt$query", true, 302);
-} elseif ($item['link'] === 'mp4') {
+} elseif ($item['link'] === 'mp4' && ($file !== 'video.m3u8' || $server['direct'] !== 'all')) {
+    // the app asks for a playlist when an mp4 has to get other audio or subtitles in the picture
     if (!$take('stream')) {
         http_response_code(503);
         exit();

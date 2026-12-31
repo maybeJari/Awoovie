@@ -157,6 +157,7 @@ def php_data(data):
 
 
 unread = set()  # files of jellyfins that were not read yet since the app started
+listed = {}  # the videos of each server that files() put in there
 
 
 def files():
@@ -174,6 +175,7 @@ def files():
     }
     servers = shared()
     unread.clear()
+    listed.clear()
     for key, server in servers.items():
         items, songs = server.pop("items"), server.pop("songs")
         titles, big = server.pop("titles", None), server.get("big")
@@ -186,12 +188,14 @@ def files():
         if not server.pop("read"):
             unread.update(lists)
             server["music"] = lists[1] in saved.get("files", {})
+            listed[key] = saved.get("videos", {}).get(key, [])  # its old list stays there
             continue
         server["music"] = bool(songs)
         if songs:
             texts[lists[1]] = php_data(songs)
         if server["direct"] != "off":
             texts[lists[0]] = php_data(items)
+            listed[key] = sorted(items)
     texts["private/jellyfin.php"] = php_data(servers)
     texts["private/local.php"] = php_data({"home": home.rstrip("/"), "items": local()})
     texts["private/control.php"] = php_data(control())
@@ -254,6 +258,10 @@ def play_link(server, code, user, kind):
     # a link the hosted website answers by itself, empty until it has been told about the file
     account = accounts().get(user)
     if not hosted() or not account or f"private/jellyfin-{server}.php" not in saved.get("files", {}):
+        return ""
+    if code not in saved.get("videos", {}).get(server, []):
+        # one from a big library that was opened just now. This pc plays it until the website knows it too
+        upload_soon()
         return ""
     until = int(time.time()) + 7 * 86400
     signature = sign(f"play.{until}.{server}.{code}.{short_mark(account)}.{user}")[:32]
@@ -329,17 +337,21 @@ def upload(force=False):
         return
     with lock:
         found = files()
+        videos = dict(listed)
         now, before = marks(found), {} if force else saved.get("files", {})
         changed = {name: data for name, data in found.items() if before.get(name) != now[name]}
         # new titles are routine, those uploads only show in the detailed log
         routine = not force and all(name.startswith("private/") for name in changed)
         gone = [name for name in saved.get("files", {}) if name not in now]
         if not changed and not gone:
+            if saved.get("videos") != videos:  # the first time after an update
+                saved["videos"] = videos
+                media.write_json(DATA / "hosting.json", saved)
             return
         state.update(text="Uploading the website…", busy=True, error=False, done=False)
         try:
             send(changed, gone)
-            saved["files"] = now
+            saved["files"], saved["videos"] = now, videos
             media.write_json(DATA / "hosting.json", saved)
             state.update(text="The hosted website is up to date.", busy=False, done=True)
             look.set()
