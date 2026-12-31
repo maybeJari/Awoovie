@@ -1261,6 +1261,13 @@ dialog[open]::backdrop {
 }
 
 /* plugins */
+#plugins .intro {
+  /* the switches stay together below it */
+  flex-basis: 100%;
+}
+#pautolabel {
+  margin-right: 14px;
+}
 .plugin {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) auto;

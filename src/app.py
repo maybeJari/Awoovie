@@ -14,8 +14,8 @@ from pathlib import Path
 
 from website import hosting
 from website import login
-from core.actions import action, api, autostart, close_everything, set_autostart
-from video.library import background, details, report_gpu, tidy, watch_downloads
+from core.actions import action, api, autostart, close_everything, plugins_changed, set_autostart
+from video.library import background, converter, details, report_gpu, tidy, watch_downloads
 from core.pluginhost import host
 from core.progress import progress
 from website.services import front, services, watchdog
@@ -37,7 +37,7 @@ from core.settings import (
 from core.templates import control_page, publish, start_page
 from core.tray import MF_CHECKED, MF_GRAYED, Tray
 from core.updates import clean_environment, remove_old, swap, tell_windows, updates
-from website.web import WebActions, accounts, links, look_for_intros, sessions
+from website.web import WebActions, accounts, links, look_for_intros, sessions, streams, viewers
 
 # the titles pages/app/app.js gives the window
 OPEN, CLOSING = "Awoovie App", "Awoovie is closing"
@@ -195,6 +195,11 @@ def restart(exe, fresh):
         command, cwd=exe.parent, env=clean_environment(), stdin=quiet, stdout=quiet, stderr=quiet
     )
     threading.Timer(0.7, server.shutdown).start()
+
+
+def quiet():
+    # a good moment for updates that nobody pressed a button for
+    return not (viewers.items or streams.items or converter.busy())
 
 
 def tell_updates(names):
@@ -369,6 +374,7 @@ if __name__ == "__main__":
     tray = Tray("Awoovie", RESOURCES / "shared" / "icon.ico", open_window, tray_menu, log)
     tray.start()
     updates.restart, updates.found = restart, tell_updates
+    updates.quiet, updates.plugins_changed = quiet, plugins_changed
     remove_old(PROGRAMS)
     cleaning = threading.Timer(20, remove_old, (APP_DIR,))  # the old one may still be closing
     cleaning.daemon = True  # or quitting waits for it

@@ -71,7 +71,8 @@ To make your own, see [Making a Plugin](plugins.md).
 ## Updates
 
 The app looks for updates once a day, and a number next to Settings says how many there are. Nothing
-is installed until you press "Update" or "Update All" at the top of Settings. It updates Awoovie, Caddy,
+is installed until you press "Update" or "Update All" at the top of Settings, unless you turn on "Install Updates
+Automatically" there. It updates Awoovie, Caddy,
 Cloudflare Tunnel and FFmpeg from their GitHub releases. Updates can only be installed on the PC, not
 from the admin page on the website.
 
@@ -85,6 +86,11 @@ from the admin page on the website.
 
 It also checks when you open Settings, at most once an hour. Turn off "Check for Updates Automatically"
 there to only check when you press "Check Now". Plugins have their own switch on the Plugins page.
+
+"Install Updates Automatically" is off until you turn it on, and there is one for plugins on the Plugins page.
+Updates are then installed when nobody watches or listens and no conversion is running. If one doesn't work, it is
+tried again a day later and the logs say why. Community plugins always wait until you press "Update", because
+Awoovie doesn't check them.
 
 GitHub answers a limited number of times an hour. When that runs out, the app says when you can try again.
 Plugins don't count for that limit, so you can have many of them.

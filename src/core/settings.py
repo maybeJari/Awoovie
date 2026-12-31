@@ -75,6 +75,8 @@ DEFAULTS = {
     "start_servers": True,
     "check_updates": True,
     "check_plugins": True,
+    "install_updates": False,  # without asking, when nobody watches
+    "install_plugins": False,
     "development_mode": False,  # pre-release plugins from the folder next to the app, not from GitHub
     "pre_releases": False,
 }

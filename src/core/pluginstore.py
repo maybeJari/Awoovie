@@ -230,6 +230,12 @@ class Store:
     def waiting(self):
         return [host.entries[i].about["name"] for i in list(self.new) if self.newer(i)]
 
+    def trusted(self):
+        # updates that can be installed without asking: {id: version}. Not of community plugins, those run code
+        # that nobody here has seen
+        mine = [e.id for e in list(host.entries.values()) if e.bundled or e.early]
+        return {name: self.newer(name) for name in mine if self.newer(name)}
+
     def recent(self):
         return time.time() < max(self.limited, self.checked + CHECK_AGE)
 

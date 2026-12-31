@@ -272,6 +272,7 @@ def status(data):
         "badges": host.badges(),
         "converting": host.value("converter", "button", False),
         "updates": len(updates.waiting()),
+        "restarting": updates.restarting,
         "plugin_updates": len(store.waiting()),
     }
 
@@ -515,6 +516,7 @@ def _plugins(data):
         "strange": [] if away else host.strange,
         "folder": "" if away else str(ADDED),
         "check": config["check_plugins"],
+        "install": config["install_plugins"],
     }
 
 

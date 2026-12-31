@@ -10,6 +10,7 @@ from pathlib import Path
 
 from core import firstrun
 from video import media
+from core.pluginhost import host
 from core.pluginstore import store
 from website.services import services
 from core.settings import APP_DIR, DATA, FROZEN, PROGRAMS, VERSION, config, log, save_config
@@ -27,6 +28,8 @@ PROGRAM_VERSIONS = {
 INSTALLED = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{31C4DA06-4347-4F73-99DD-14722406CA23}_is1"
 FFMPEG_AGE = 30 * 86400  # there is a new one every day
 CHECK_AGE = 3600  # GitHub does not answer more than 60 times an hour
+DAY = 86400
+QUIET_AGE = 300  # how often it looks whether nobody watches
 
 
 def numbers(version):
@@ -120,11 +123,16 @@ class Updates:
         known = saved if saved.get("app") == VERSION else {}
         self.items, self.checked = known.get("items", []), known.get("checked", 0)
         self.limited = known.get("limited", 0)  # until when GitHub does not answer
+        self.tried = known.get("tried", {})  # what was installed without asking: {name: [version, time]}
         self.stage = self.error = ""
         self.progress = 0
         self.lock = threading.Lock()
         self.found = lambda names: None
-        self.restart = None  # app.py knows how
+        self.restarting = False  # the window stays open then
+        # app.py knows how
+        self.restart = None
+        self.quiet = lambda: False
+        self.plugins_changed = lambda: None
 
     def overview(self):
         return {
@@ -133,7 +141,7 @@ class Updates:
             "progress": self.progress,
             "error": self.error,
             "busy": self.lock.locked(),
-            "options": {key: config[key] for key in ("check_updates", "pre_releases")},
+            "options": {key: config[key] for key in ("check_updates", "install_updates", "pre_releases")},
         }
 
     def waiting(self):
@@ -180,21 +188,78 @@ class Updates:
 
     def watch(self):
         time.sleep(60)
+        looked = 0
         while True:
             if config["setup_done"]:
-                before = [*self.waiting(), *store.waiting()]
-                if config["check_updates"] and not self.recent():
-                    self.check()
-                if config["check_plugins"] and not store.recent():
-                    try:
-                        store.check()
-                    except firstrun.LimitReached:
-                        pass  # tomorrow again, it is in the log
-                with self.lock:
-                    fresh = [n for n in [*self.waiting(), *store.waiting()] if n not in before]
-                if fresh:
-                    self.found(fresh)
-            time.sleep(86400)
+                if time.time() - looked >= DAY:
+                    looked = time.time()
+                    self._look_for_new()
+                try:
+                    self._install_alone()
+                except Exception as error:
+                    log("Could not install updates automatically", "error", error)
+            time.sleep(QUIET_AGE)
+
+    def _look_for_new(self):
+        before = self._to_tell()
+        if config["check_updates"] and not self.recent():
+            self.check()
+        if config["check_plugins"] and not store.recent():
+            try:
+                store.check()
+            except firstrun.LimitReached:
+                pass  # tomorrow again, it is in the log
+        with self.lock:
+            fresh = [n for n in self._to_tell() if n not in before]
+        if fresh:
+            self.found(fresh)
+
+    @staticmethod
+    def alone(kind):
+        # whether updates or plugins are installed without asking
+        return config[f"check_{kind}"] and config[f"install_{kind}"]
+
+    def _to_tell(self):
+        # the ones someone has to install
+        plugins = store.waiting()
+        if self.alone("plugins"):
+            handled = {host.entries[name].about["name"] for name in store.trusted()}
+            plugins = [name for name in plugins if name not in handled]
+        return [*([] if self.alone("updates") else self.waiting()), *plugins]
+
+    def _install_alone(self):
+        if self.alone("plugins"):
+            self._install_plugins()
+        if self.alone("updates") and self.quiet() and not self.lock.locked():
+            names = [i["name"] for i in self.items if i["update"] and self._first_try(i["name"], i["new"])]
+            if names:
+                self.install(names)
+
+    def _install_plugins(self):
+        done = False
+        for name, version in store.trusted().items():
+            if not self.quiet() or not self._first_try(name, version):
+                continue
+            try:
+                store.update(name)
+                done = True
+            except Exception as error:
+                log(f"Could not update the plugin {name}", "error", error)
+        if done:
+            self.plugins_changed()
+
+    def _first_try(self, name, version):
+        # one that does not work is not downloaded again and again
+        last, when = self.tried.get(name, ("", 0))
+        if last == version and time.time() - when < DAY:
+            return False
+        self.tried[name] = [version, time.time()]
+        self._keep()
+        return True
+
+    def _keep(self):
+        found = {"items": self.items, "checked": self.checked, "limited": self.limited}
+        media.write_json(self.file, {"app": VERSION, "tried": self.tried, **found})
 
     def _read_installed(self):
         with ThreadPoolExecutor(4) as pool:
@@ -206,10 +271,7 @@ class Updates:
         with ThreadPoolExecutor(4) as pool:
             self.items = list(pool.map(self._look, self.items))
         self.checked = time.time()
-        media.write_json(
-            self.file,
-            {"app": VERSION, "items": self.items, "checked": self.checked, "limited": self.limited},
-        )
+        self._keep()
 
     def _current(self, name):
         try:
@@ -318,6 +380,7 @@ class Updates:
             raise RuntimeError("There is no newer version")
         if not asset.get("digest"):
             raise RuntimeError("This release has no checksum, so it can't be checked")
+        self.restarting = True
         try:
             firstrun.fetch(APP, asset, fresh, self._show)
             self.stage = "Installing Awoovie"
@@ -330,6 +393,7 @@ class Updates:
             self.restart(exe, fresh)
             time.sleep(60)  # this one is about to close
         finally:
+            self.restarting = False
             fresh.unlink(missing_ok=True)
 
 

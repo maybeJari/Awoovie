@@ -27,6 +27,7 @@ const timers = [];
 const every = (run, ms) => timers.push(setInterval(run, ms));
 // the hosted website keeps changes while the host is off, and tries it again now and then
 let updating = false; // the app starts again by itself then
+let restarting = false; // the same, but nobody pressed Update here
 let away = false,
   tryAgain = 0;
 function setAway(on) {
@@ -76,7 +77,7 @@ async function api(name, data = {}) {
   if (remote && r.status === 401) location = hosted ? 'logout.php' : '/login';
   if (!remote && r.status === 403) {
     // the app was restarted and has its own new window
-    if (!updating) window.close();
+    if (!updating && !restarting) window.close();
     setTimeout(() => location.reload(), 500);
   }
   const out = await r.json();
@@ -361,6 +362,7 @@ let running = 0;
 async function poll() {
   const s = await api('status');
   if (!remote && s.closing) return showClosing(); // from the icon next to the clock, or build.bat
+  restarting = s.restarting;
   shareUrl = s.share_url;
   for (const n of ['caddy', 'tunnel']) {
     const on = s.services[n] === 'running';
@@ -1013,6 +1015,7 @@ function showHosting() {
 const NAMES = { Cloudflare: 'Cloudflare Tunnel' };
 const UPDATE_OPTIONS = {
   check_updates: 'Check for Updates Automatically',
+  install_updates: 'Install Updates Automatically',
   pre_releases: 'Get Pre-Release Versions of Awoovie',
 };
 let triesLeft = 90;
@@ -1031,7 +1034,7 @@ async function followUpdate() {
     triesLeft = 90;
   } catch (error) {
     // gone while it restarts. The new one doesn't know this window, and api() opens the page again
-    if (!(error instanceof TypeError) || !updating) return;
+    if (!(error instanceof TypeError) || !(updating || restarting)) return;
     if (--triesLeft > 0) return setTimeout(followUpdate, 1000);
     $('updates').replaceChildren(
       el('h3', { textContent: 'Updates' }),
@@ -1076,7 +1079,7 @@ function drawUpdates(u) {
       type: 'checkbox',
       id: 'set-' + name,
       checked: u.options[name],
-      disabled: u.busy,
+      disabled: u.busy || (name === 'install_updates' && !u.options.check_updates),
     });
     input.onchange = async () => {
       input.disabled = true;
@@ -1388,7 +1391,7 @@ every(
       // the app was closed from outside, for example by build.bat
       if (!(error instanceof TypeError)) return;
       misses++;
-      if (!remote && !updating && misses > 2) window.close();
+      if (!remote && !updating && !restarting && misses > 2) window.close();
       if (remote && misses > 1) {
         $('s-caddy').className = 'pill';
         $('why').textContent = 'Host Server is Offline';
