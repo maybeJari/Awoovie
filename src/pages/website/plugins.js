@@ -1,5 +1,7 @@
 // what plugins add to the page. Each has a page.js that calls addPlugin(), see docs/plugins.md
 const plugins = new Map();
+// whether one of them has a place of its own for these titles, "korean" for example
+const keepsApart = (what) => [...plugins.values()].some((p) => p.keepsApart === what);
 // titles that come from somewhere else than this server, a plugin fills it in
 const jelly = { servers: [], titles: [], busy: false, hosting: false, offline: false, mark: '', run: 0 };
 
@@ -71,9 +73,15 @@ async function sharedLink(f, use) {
   if (!link) throw new Error('Could not copy the link');
   return link;
 }
-// who can convert this file for the browser, in the order they are tried
-const convertersOf = (f) =>
-  f.server ? askPlugins('converters', f) || [] : !f.link && status.transcode ? ['host'] : [];
+// who can convert this file for the browser, in the order they are tried. For our own files that is this
+// server, and what plugins have before or after it: { first: ['name'], after: ['name'] }, see their stream()
+function convertersOf(f) {
+  if (f.server) return askPlugins('converters', f) || [];
+  if (f.link) return [];
+  const more = tellPlugins('transcoders', f).filter(Boolean),
+    those = (when) => more.flatMap((m) => m[when] || []);
+  return [...those('first'), ...(status.transcode ? ['host'] : []), ...those('after')];
+}
 
 // ---- forms in the window with details
 function field(label, props) {

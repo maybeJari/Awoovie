@@ -62,6 +62,7 @@ You can have more Python files next to `plugin.py`. Get them with `from .other i
 | `description` | One sentence for the Plugins tab |
 | `app` | The oldest version of Awoovie it works with, like `1.2.0`. The Plugins tab shows it, and an older app doesn't run the plugin. |
 | `tab` | Leave it out if you don't need a tab on the website. `place` is `main` (next to Movies) or `more`, a lower `order` comes first. |
+| `needs` | Ids of plugins yours can't work without, like `["converter"]`. They are turned on with yours and stay on as long as it is. For one that isn't from Awoovie, its `id` is enough. |
 | `settings` | The app makes the form for these, under Settings on the Plugins tab |
 
 Each setting has a `key` (small letters, numbers and `_`), a `type`, a `label` and maybe a `default`:
@@ -125,6 +126,7 @@ class Guestbook(Plugin):
 | `status(user)` | Something small for `status()` in `page.js`, every few seconds. Keep it fast. |
 | `badge()` | How many things wait for the owner |
 | `routes()` | Folders with files to send, see below |
+| `transcoder()` | For a plugin that converts videos while they play. [pluginhost.py](../src/core/pluginhost.py) says what it has to give back, and [Online Converter](../pre-release-plugins/converter) is an example. |
 | `account_removed(user)`, `account_renamed(old, new)` | Clean up or move what you keep about someone |
 
 ### Answering the website
@@ -201,6 +203,7 @@ with the header `'X-Media': '1'` and a JSON body.
 | `always` | Ids of elements that are gone while the plugin is off |
 | `draw()` | Draws your tab |
 | `shows(title)` | Or: whether a title of the library belongs in your tab |
+| `keepsApart` | `'korean'` keeps Korean titles out of Movies and Series, because your tab has them |
 | `others()` | With `draw()`: whether your tab has something from the servers of others. Then "Hide Other Servers" is shown. |
 | `entered(tab)` | Someone opened a tab, maybe yours |
 | `load()`, `refresh(online)` | The page has opened, or someone pressed Refresh |
@@ -213,6 +216,7 @@ with the header `'X-Media': '1'` and a JSON body.
 | `about(title)` | For titles your plugin brings: a promise of `{ text, tagline, from, to, going, age, network, ratings, genres }` |
 | `files(title)` | For titles that come with `closed: true` and no files: a promise that is done when their files are in |
 | `notes(file)` | Texts under a file, as a list |
+| `transcoders(file)`, `stream(file, name)` | For converting in the browser: `{ first: ['name'] }` or `{ after: ['name'] }`, before or after the server. `stream` then gives a promise of `{ duration, codecs, read, goodbye }`, see `LiveStream` in [player.js](../src/pages/website/player.js). |
 | `notFound(text)` | A search found nothing. The text is empty when it did find something. |
 | `route(hash)` | Return true when a link with this `#...` is yours |
 

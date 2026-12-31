@@ -1,0 +1,40 @@
+{
+  "id": "converter",
+  "name": "Online Converter",
+  "version": "1.2.0-pre_release",
+  "author": "Awoovie",
+  "description": "Converts files from the website, and originals while they play: on this server or in the viewer's browser.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins/converter",
+  "app": "1.3.0-pre_release.2",
+  "settings": [
+    {
+      "key": "button",
+      "type": "check",
+      "label": "Convert Button on the Website",
+      "default": true
+    },
+    {
+      "key": "live",
+      "type": "check",
+      "label": "Transcode on This Server",
+      "default": true
+    },
+    {
+      "key": "max_streams",
+      "type": "number",
+      "label": "Videos Transcoded on This Server at the Same Time, at Most",
+      "default": 2
+    },
+    {
+      "key": "browser",
+      "type": "choice",
+      "label": "Transcode in the Viewer's Browser",
+      "choices": {
+        "after": "When This Server Can't",
+        "first": "Before This Server",
+        "off": "Never"
+      },
+      "default": "after"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -9,7 +10,7 @@ from pathlib import Path
 from video import downloads as downloading
 from website import hosting
 from video import media
-from video.converter import Converter, find_gpu
+from video.converter import EXTERNAL_SUBS, Converter, external_subs, find_gpu
 from video.intros import Intros
 from core.pluginhost import host
 from video.posters import Posters
@@ -99,8 +100,10 @@ def delete_unopened(items):
 
 
 latest = {"text": "", "time": 0, "lists": None}
-anime = {}  # the paths of anime files, and whether the website has subtitles for them
-SUBTITLES = "en"  # for anime that is not in this language
+own_audio = {}  # the paths of files with a setting of their own for the audio, and which one
+captioned = set()  # the paths of files that the website has subtitles for
+SUBTITLES = "en"  # for those with audio of their own, when the owner did not choose a language
+subs_beside = {}  # folder -> when it changed, whether it has subtitles, and their languages for each video
 file_key = str  # web.py gives the real one
 
 
@@ -138,10 +141,21 @@ def refresh():
             if item["episode"] is not None and find_intros:
                 item["intro"] = intros.of(path, str(files.get(item["file"], "")))
         host.tell("mark", found)
-        anime.clear()
+        special, has_subs = {}, set()
         for item, path in found:
-            if item["anime"]:
-                anime.update({p: bool(item["subs"]) for p in (path, str(files.get(item["file"], ""))) if p})
+            both = {p for p in (path, str(files.get(item["file"], ""))) if p}
+            kind = audio_setting(item, path)
+            item["korean"] = kind == "korean_audio"
+            if kind:
+                special.update(dict.fromkeys(both, kind))
+            if item["subs"]:
+                has_subs |= both
+        own_audio.clear()
+        own_audio.update(special)
+        captioned.clear()
+        captioned.update(has_subs)
+        for item, path in found:
+            item.update(languages(item, str(files[item["file"]]) if item["converted"] else path))
         listed = items + (pending if config["show_pending"] else [])
         public = [for_website(i) for i in listed if shown(i)]
         text = json.dumps(public)
@@ -152,18 +166,84 @@ def refresh():
         return items, pending
 
 
+KOREAN = re.compile(r"korean( (movies|films|series|shows|dramas|tv))?|k-?dramas?", re.I)
+
+
+def audio_setting(item, path):
+    # anime and Korean titles are heard in their own language
+    if item["anime"]:
+        return "anime_audio"
+    folders = Path(path).parent.parts[len(Path(config["source_dir"]).parts) :]
+    if any(KOREAN.fullmatch(n) for n in folders):
+        return "korean_audio"
+    spoken = origins.languages(path)[0]
+    made_in = posters.language(item) or (spoken[0] if spoken else "")
+    return "korean_audio" if made_in == "ko" else ""
+
+
+def audio_of(cfg, path):
+    return cfg.get(own_audio.get(path)) or cfg["audio_language"]
+
+
+def preferred_subtitles():
+    return media.lang_code(config["subtitle_language"].strip()).replace("und", "")
+
+
+def subtitles_of(path):
+    return preferred_subtitles() or (SUBTITLES if path in own_audio else "")
+
+
+def beside(path):
+    # the languages of the subtitle files next to a video. Folders are only read again when they changed.
+    folder = os.path.dirname(path)
+    try:
+        stamp = os.stat(folder).st_mtime_ns
+        known = subs_beside.get(folder)
+        if not known or known[0] != stamp:
+            names = [n.lower() for n in os.listdir(folder)]
+            some = any(n in ("subs", "subtitles") or Path(n).suffix in EXTERNAL_SUBS for n in names)
+            known = subs_beside[folder] = stamp, some, {}
+        if known[1] and path not in known[2]:
+            known[2][path] = [language for _, language in external_subs(path)]
+        return known[2].get(path, [])
+    except OSError:
+        return []
+
+
+def languages(item, path):
+    # what people get when they choose nothing. spoken is the audio, captions the subtitles on the website and
+    # drawn the ones in the picture where a player can't show them. "und" is an unknown one.
+    audio, written = origins.languages(path)
+    as_it_is = item["converted"] or (item["source"] and media.plays_directly(item))
+    wanted = media.lang_code(audio_of(config, path))
+    spoken = wanted if wanted in audio and not as_it_is else audio[0] if audio else ""
+    subtitles, drawn = subtitles_of(path), ""
+    if subtitles and subtitles != spoken and not item["burned"]:
+        if item["converted"]:
+            labels = [s["label"].lower() for s in item["subs"] if "forced" not in s["label"]]
+            written = [n.split()[0].replace("sub", "und") for n in labels]
+        elif subtitles not in written:
+            written = written + beside(path)
+        drawn = next((n for n in (subtitles, "und") if n in written), "")
+    if item["converted"]:
+        # these have files with subtitles, the page picks one
+        captions = preferred_subtitles()
+    else:
+        captions = "" if as_it_is else drawn
+    return {"spoken": spoken, "captions": captions, "drawn": drawn}
+
+
 def for_file(cfg, path):
-    # anime has a language of its own
     if latest["lists"] is None:
         refresh()
-    return {**cfg, "audio_language": cfg["anime_audio"] or cfg["audio_language"]} if path in anime else cfg
+    return {**cfg, "audio_language": audio_of(cfg, path)}
 
 
 def look_of(cfg, path, kind):
     # the settings for playing it live, and the language of subtitles to draw into the picture. The website
     # shows the ones of converted files by itself.
     cfg = for_file(cfg, path)
-    return cfg, SUBTITLES if path in anime and not (kind == "m4s" and anime[path]) else ""
+    return cfg, "" if kind == "m4s" and path in captioned else subtitles_of(path)
 
 
 def recent():

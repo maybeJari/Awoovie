@@ -13,11 +13,11 @@ EARLY = SRC.parent / "pre-release-plugins"
 EARLY_LINK = "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins"
 # what plugin_api.py has to keep, add new things here as well
 PROMISED = """
-Busy DATA Offline Pass Plugin Redirect Reply Request SITE account_names app_key app_key_fits app_setting
-codec_name converts_live ffmpeg file_id file_link find_original has_hosting home_address hosted_link hosting_sign
-is_intro lang_code languages_of library_items mark_opened original_of own_link path_of plain playlist_of plays_directly
+Busy DATA Moved Offline Pass Plugin Redirect Reply Request SITE account_names app_key app_key_fits app_setting
+codec_name converts_live ffmpeg file_id file_link find_original gpu_encoder has_hosting home_address hosted_link hosting_sign
+is_intro lang_code languages_of library_items mark_opened original_of own_link path_of plain play_settings playlist_of plays_directly
 poster_file posters probe read_json refresh_library resolution run server_address share_address shown
-stream_piece upload_soon video_link visitor website_address write_json
+stream_piece subtitle_files subtitle_text upload_soon video_link visitor website_address write_json
 """
 # the same for what page.js and app.js may use from the pages
 WEBSITE = """

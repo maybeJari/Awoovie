@@ -24,10 +24,11 @@ from video.library import (
     start_converting,
 )
 from website.places import Places
-from core.pluginhost import Pass, host
+from website.transcoding import Transcoding
+from core.pluginhost import Busy, Pass, host
 from core.settings import DATA, config, log
 from video.drawn import Drawn
-from video.streams import Busy, Streams, spent
+from video.streams import Streams, spent
 from core.templates import control_page
 
 sessions = login.Sessions(DATA / "sessions.json")
@@ -79,17 +80,21 @@ hosting.local = lambda: host.on("iptv").for_hosting() if host.on("iptv") else []
 hosting.invites = lambda: host.on("invites").invites.marks() if host.on("invites") else []
 
 
-def live():
-    # whether originals may be converted while they play
-    return host.value("converter", "live", False)
-
-
-streams = Streams(
-    lambda: {**config, "max_streams": host.value("converter", "max_streams", 1)},
-    log,
-    library.look_of,
-    Drawn(DATA / "subtitles", lambda: config, log),
+streams = Transcoding(
+    Streams(
+        lambda: {**config, "max_streams": host.value("converter", "max_streams", 1)},
+        log,
+        library.look_of,
+        Drawn(DATA / "subtitles", lambda: config, log),
+    )
 )
+
+
+def live():
+    # whether this server converts originals while they play
+    return bool(streams.engine())
+
+
 places = Places(DATA / "places.json")
 
 
@@ -196,6 +201,8 @@ ADMIN_SETTINGS = {
     "settle_minutes",
     "audio_language",
     "anime_audio",
+    "korean_audio",
+    "subtitle_language",
     "crf",
     "max_mbps",
     "use_gpu",
@@ -310,6 +317,7 @@ class WebActions:
             "canConvert": self.allowed(user),
             "jobs": jobs,
             "transcode": live(),
+            "captions": library.preferred_subtitles(),
             "tabs": host.tabs(user),
             "admin": self.is_admin(user),
             "user": user,
@@ -379,7 +387,7 @@ class WebActions:
         return streams.details(original(wanted, user))
 
     def has_room(self):
-        return live() and streams.has_room()
+        return streams.has_room()
 
     def _index(self, wanted, viewer, user, only, parts):
         # the owner of a shared video chooses who converts, and who is tried first
@@ -412,11 +420,7 @@ class WebActions:
         m = re.fullmatch(r"(init|\d{1,5})\.(m4s|ts)", name)
         if not m:
             raise LookupError("Not found")
-        first = m[1] == "init"
-        stream = streams.get(path, m[2], viewer, 0 if first else int(m[1]))
-        data = stream.init() if first else stream.part(int(m[1]))
-        if stream.failed:
-            raise RuntimeError("The original could not be played")
+        data = streams.piece(path, m[2], viewer, None if m[1] == "init" else int(m[1]))
         return data, "video/mp4" if m[2] == "m4s" else "video/mp2t"
 
     def invited(self, code):

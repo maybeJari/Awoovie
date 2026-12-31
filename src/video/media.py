@@ -32,23 +32,31 @@ LANGS = {
     "spa": "es",
     "spanish": "es",
     "ita": "it",
+    "italian": "it",
     "jpn": "ja",
     "japanese": "ja",
     "rus": "ru",
+    "russian": "ru",
     "est": "et",
     "por": "pt",
     "dut": "nl",
     "nld": "nl",
     "pol": "pl",
     "kor": "ko",
+    "korean": "ko",
     "chi": "zh",
     "zho": "zh",
+    "chinese": "zh",
 }
 
 
 def lang_code(value):
     value = (value or "").lower()
     return LANGS.get(value, value if re.fullmatch(r"[a-z]{2,3}", value) and value != "und" else "und")
+
+
+def language(stream):
+    return lang_code(stream.get("tags", {}).get("language"))
 
 
 @lru_cache(50_000)
@@ -272,7 +280,7 @@ class Origins:
                 stat = os.stat(path)
                 stamp = [stat.st_size, int(stat.st_mtime)]
                 known = self.probes.get(path, {})
-                if known.get("stamp") == stamp and "length" in known:
+                if known.get("stamp") == stamp and "spoken" in known:
                     continue
                 failed, again = self.damaged.get(path, (None, 0))
                 if failed == stamp and time.time() < again:
@@ -285,14 +293,21 @@ class Origins:
                 self.damaged[path] = stamp, time.time() + 3600
                 continue
             video = next((s for s in streams if s["codec_type"] == "video"), {})
-            audio = next((s for s in streams if s["codec_type"] == "audio"), {})
+            audio = [s for s in streams if s["codec_type"] == "audio"]
+            texts = [
+                s
+                for s in streams
+                if s["codec_type"] == "subtitle" and not s.get("disposition", {}).get("forced")
+            ]
             found[path] = {
                 "stamp": stamp,
                 "video": video.get("codec_name", ""),
                 "pixels": video.get("pix_fmt", ""),
-                "audio": audio.get("codec_name", ""),
+                "audio": audio[0].get("codec_name", "") if audio else "",
                 "size": resolution(video),
                 "length": int(length),
+                "spoken": [language(s) for s in audio],
+                "written": [language(s) for s in texts],
             }
             if len(found) >= 25:
                 self._save_probes(found)
@@ -307,6 +322,11 @@ class Origins:
     def length(self, *paths):
         # in seconds, 0 when it is not known yet
         return next((n for p in paths if (n := self.probes.get(p, {}).get("length"))), 0)
+
+    def languages(self, path):
+        # of the audio and the subtitles in the file, empty when they are not known yet
+        known = self.probes.get(path, {})
+        return known.get("spoken", []), known.get("written", [])
 
     def web_source(self, path, root):
         info = self.probes.get(path)

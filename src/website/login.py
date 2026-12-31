@@ -12,10 +12,9 @@ from http.server import BaseHTTPRequestHandler
 
 from website import hosting
 from video import media
-from core.pluginhost import Offline, Pass, Redirect, Reply, Request, asking, host
+from core.pluginhost import Busy, Moved, Offline, Pass, Redirect, Reply, Request, asking, host
 from website.services import front, website
 from core.settings import PUBLIC_FILES, RESOURCES, SITE, config
-from video.streams import Busy, Moved
 from core.templates import login_page, signup_page, web_manifest
 
 COOKIE = "ms_session"

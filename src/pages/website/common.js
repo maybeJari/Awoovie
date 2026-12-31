@@ -35,6 +35,7 @@ async function ask(path, options) {
     const down = failed && (offline || !(await answers()));
     if (down !== offline) {
       offline = down;
+      showTabs();
       draw();
       tellPlugins('connection', down);
     }
@@ -218,7 +219,7 @@ const about = (s) =>
   s.label +
   (!blocked(s) && !silent(s)
     ? ''
-    : status.transcode
+    : convertersOf({ source: s }).length
       ? ', Converted While Playing'
       : blocked(s)
         ? ', Not Supported by This Browser'

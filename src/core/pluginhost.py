@@ -36,6 +36,16 @@ class Offline(Exception):
     pass
 
 
+class Busy(Exception):
+    # as many videos are converted at the same time as the owner allows
+    pass
+
+
+class Moved(Exception):
+    # the viewer skipped somewhere else before this piece was ready
+    pass
+
+
 class Reply:
     # what web() returns when it is not something for json
     def __init__(self, data=b"", kind="text/plain; charset=utf-8", headers=None, status=200):
@@ -191,6 +201,25 @@ class Plugin:
         # a copy on this pc of a book in someone's server, as (path, its stamp), or None
         return None
 
+    # ---- for plugins that convert videos while they play
+
+    def transcoder(self):
+        # What converts originals for the website, VRChat, TV apps and everything else, None when it does not.
+        # The app uses the first plugin that has one. A path can also be an address that starts with http://,
+        # choice has the languages someone picked for audio and subtitles, viewer is another one for each player.
+        #   details(path)                       {"duration", "seconds" of one piece, "audio": whether it has any}
+        #   piece(path, kind, viewer, number, choice)
+        #                                       one piece as bytes, empty after the end. kind is m4s or ts, and
+        #                                       number None is the start of an m4s. May raise Busy or Moved
+        #   playlist(path, viewer)              the text of an m3u8 with pieces called <number>.ts?v=<viewer>
+        #   playlist_of(files, viewer, choice)  the same for more videos, from (path, what their names start with)
+        #   languages(path)                     {"audio": ["ja"], "subtitles": ["en"]}
+        #   prepare(path, kind, choice)         it is going to be played soon
+        #   stay(viewer), stop(path, viewer)    someone paused, or left
+        #   has_room(path)                      whether it can take one more video
+        #   playing(path), busy()               whether it converts this one, or anything
+        return None
+
     # ---- things to fill in for plugins that sort the library
 
     def shows_item(self, item):
@@ -286,6 +315,9 @@ def check_manifest(about):
         raise ValueError(f"tab in {MANIFEST} is not right")
     if not isinstance(fields, list):
         raise ValueError(f"settings in {MANIFEST} must be a list")
+    needs = about.get("needs", [])
+    if not isinstance(needs, list) or not all(re.fullmatch(r"[a-z][a-z0-9-]*", str(n)) for n in needs):
+        raise ValueError(f"needs in {MANIFEST} must be a list with the ids of other plugins")
     settings = []
     for field in fields:
         key, kind = (field.get("key"), field.get("type", "text")) if isinstance(field, dict) else (None, "")
@@ -312,7 +344,7 @@ def check_manifest(about):
             "order": order if isinstance(order, (int, float)) else 100,
         }
     text["name"] = text["name"].strip()[:40]
-    return {**text, "tab": tab, "settings": settings}
+    return {**text, "tab": tab, "settings": settings, "needs": list(dict.fromkeys(needs))}
 
 
 def to_kind(kind, value):
@@ -407,6 +439,7 @@ class Host:
         self.settled = threading.Event()  # not set while all of them start again
         self.settled.set()
         self.strange = []  # folders that could not be used
+        self.starting = []  # the ones that are being started, two of them can need each other
         self.known = lambda user: False  # whether there is such an account, web.py gives the real one
 
     @staticmethod
@@ -576,16 +609,58 @@ class Host:
         # a request that comes in while the plugins start again is only a bit slower
         self.settled.wait(60)
 
+    def find(self, name):
+        # a plugin that another one needs. Who made it can be left out, then it is not in the id
+        entries = list(self.entries.values())
+        return self.entries.get(name) or next((e for e in entries if e.own_id == name), None)
+
+    def used_by(self, entry):
+        # the ones that are on and need this one
+        others = [e for e in list(self.entries.values()) if e.on and e is not entry]
+        return [e for e in others if any(self.find(n) is entry for n in e.about["needs"])]
+
+    def _stay_on(self, entry):
+        users = [e.about["name"] for e in self.used_by(entry)]
+        if users:
+            raise ValueError(
+                f"{' and '.join(users)} {'needs' if len(users) == 1 else 'need'} {entry.about['name']}. "
+                f"Turn {'that' if len(users) == 1 else 'those'} off first."
+            )
+
+    def _start_needs(self, entry):
+        # what a plugin needs is on as long as the plugin is, whoever turned it on
+        for name in entry.about["needs"]:
+            other = self.find(name)
+            if not other:
+                raise RuntimeError(f"Needs the plugin {name}, which is not here")
+            if other in self.starting or other is entry:
+                continue
+            if not other.plugin or other.error:
+                self.open(other)
+            was_on = other.on
+            self._saved(other.id)["on"] = True
+            self.start_one(other)
+            if not other.started:
+                self._saved(other.id)["on"] = was_on
+                raise RuntimeError(f"Needs {other.about['name']}, which does not work: {other.error}")
+            if not was_on:
+                save_config()
+                log(f"Turned on the plugin {other.about['name']}, {entry.about['name']} needs it")
+
     def start_one(self, entry):
         if entry.started or not entry.plugin:
             return
         entry.plugin._stopped, entry.plugin.wake = threading.Event(), threading.Event()
+        self.starting.append(entry)
         try:
+            self._start_needs(entry)
             entry.plugin.start()
             entry.started, entry.error = True, ""
         except Exception as error:
             entry.plugin._stopped.set()
             self._failed(entry, error)
+        finally:
+            self.starting.remove(entry)
 
     def stop_one(self, entry):
         if not entry.started:
@@ -731,6 +806,7 @@ class Host:
                     save_config()
                     raise RuntimeError(f"{entry.about['name']} could not be turned on: {entry.error}")
             else:
+                self._stay_on(entry)
                 self._saved(name)["on"] = False
                 self.stop_one(entry)
             save_config()
@@ -829,6 +905,7 @@ class Host:
 
     def forget(self, name):
         with self.lock:
+            self._stay_on(self.entry(name))
             self.stop_one(self.entry(name))
             del self.entries[name]
             config["plugins"].pop(name, None)
@@ -863,6 +940,15 @@ class Host:
                     "wants_early": entry.wants_early,
                     "local": entry.local,
                     "error": entry.error,
+                    "needs": [
+                        {
+                            "name": other.about["name"] if other else name,
+                            "on": bool(other and other.on),
+                            "script": bool(other and (other.folder / "app.js").is_file()),
+                        }
+                        for name, other in ((n, self.find(n)) for n in about["needs"])
+                    ],
+                    "used_by": [e.about["name"] for e in self.used_by(entry)],
                     "icon": icon_data(entry),
                     "settings": fields,
                     "script": (entry.folder / "app.js").is_file(),

@@ -67,6 +67,8 @@ DEFAULTS = {
     "extensions": ".mkv,.avi,.ts,.mov,.mp4",
     "audio_language": "",
     "anime_audio": "ja",
+    "korean_audio": "ko",
+    "subtitle_language": "en",  # empty is what the browser of a visitor prefers
     "crf": 20,
     "preset": "veryfast",
     "max_mbps": 15,

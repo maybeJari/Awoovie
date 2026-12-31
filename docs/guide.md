@@ -43,6 +43,8 @@ can change about it. On the Admin page you can do this too, except for folders a
   videos work while one of the two is on. Links your own web hosting made to a Jellyfin can go on for up to 7 days.
 - Without Online Converter there is no Convert button on the website. The same plugin has a setting to stop
   converting originals while they play. Convert Files in the app always works.
+- Some plugins need another one, their card says which. Turning one on asks first and turns on what it needs too.
+  That one stays on until nothing needs it anymore, its switch says what does.
 - Without Invites nobody can make an account with a code. Accounts that are there stay.
 
 To add a plugin, paste the link of its GitHub repository or a link to a zip file under Add a Plugin, or press
@@ -120,9 +122,19 @@ Converting writes .srt files next to each video (from the file itself, or from
 subtitle files beside the original). The web page has a copy button for each;
 paste the link into the video player's subtitle field, if it has one.
 VRChat may need "Allow Untrusted URLs" turned on.
-Anime uses "Preferred Audio for Anime" in Settings, which is Japanese, when the file has it. When an original
-is converted while it plays and the audio is not English, English subtitles are drawn into the picture. The
-first time that can take a few minutes for a big file, because all of it has to be read once. The video starts
+Settings has the languages that videos start with:
+
+- "Preferred Audio" is for everything. Empty means the first one in the file.
+- "Preferred Audio for Anime" is Japanese, and "Preferred Audio for Korean Movies and Series" is Korean, when the
+  file has it. The app looks up which titles are Korean, so new ones can take a few minutes.
+- "Preferred Subtitles" is for everything too, and is English. Empty means the language of the visitor's browser,
+  and English for anime and Korean titles. Someone who picked other subtitles in the player keeps those.
+
+The window with the details of a movie or series shows both. Videos that are already converted keep the audio
+they have. To change it, delete them and convert them again.
+
+When an original is converted while it plays and the audio is in another language than the preferred subtitles,
+those are drawn into the picture. The first time that can take a few minutes for a big file, because all of it has to be read once. The video starts
 without them then, and they appear as soon as they are ready.
 
 Picture subtitles (Blu-ray PGS / DVD) cannot become .srt. Use "Burn Subtitles into Picture".
@@ -171,7 +183,7 @@ unconverted files, turn off "Show Unconverted Files" in Settings.
 
 ## Web page
 
-The All tab also has what is shared from Jellyfins. Right-click a title, a song, the
+The All tab also has what is shared from Jellyfins. Right-click (or hold a finger on) a title, a song, the
 player or an empty spot for a menu with what you can do there. Hold Shift while
 right-clicking to get the browser's own menu. Refresh looks for new files, music and
 Jellyfin titles, and for this PC when it was off.
@@ -194,6 +206,14 @@ Anime is kept out of Movies and Series. The app finds out by itself, with TMDB (
 you added a key), TVmaze and AniList. Everything inside a folder with "anime" in its
 name counts as anime too. To correct one, click it on the Posters tab in the app.
 On another server it goes by the Anime genre or tag, or a library with anime in its name.
+
+## Korean tab
+
+The Korean plugin keeps Korean movies and series out of Movies and Series, in a tab of their own. It is a
+pre-release plugin, turn it on and off on the Plugins page. The app looks up which language a title was made in with
+TMDB (if you added a key), TVmaze and Wikipedia. Everything inside a folder called "Korean", "Korean Movies",
+"Korean Series" or "K-Drama" counts as Korean too. Anime stays in its own tab. On another server it goes by the
+language or the country that the server knows.
 
 ## External tab
 
@@ -408,6 +428,7 @@ newer on the hosting.
 
 When this PC or the server is off, the website says "Host Server is Offline" where
 your own files are needed. The External and Jellyfin (or Other Servers) tabs keep working.
+The tabs of all plugins that are on stay there, with an icon in the ones that have nothing to show.
 The app shows both under Local Web Server and Online Web Server.
 You can turn on both before the hosting details are ready. This PC then works on
 its own and the app shows the online one as Not Connected.
@@ -427,6 +448,11 @@ The first number is in the settings of Series on the Plugins tab, the second in 
 If the browser cannot play the format, this PC converts it while it plays. That
 needs a fairly fast PC. The settings of Online Converter on the Plugins tab have the
 limit for how many at the same time.
+The pre-release version of Online Converter can also let the browser of the viewer do it, before or after this
+PC. The picture stays as it is and the browser makes new sound from AC3, DTS or TrueHD, so it hardly costs either
+of them anything. It downloads the original, which is bigger than what this PC sends. What a browser can't do,
+like an AVI file, H265 it doesn't know or subtitles in the picture, goes to this PC. That also does VRChat, TV
+apps and iPhones, their players can't convert by themselves.
 "Copy VRChat Link" on a file that is not converted gives the same thing as a link
 for VRChat (AVPro players only) and TV apps, so nobody has to convert it first. It
 works for 7 days without signing in. On a converted file the link plays everywhere.

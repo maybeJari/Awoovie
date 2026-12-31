@@ -4,3 +4,7 @@
 *.ico binary
 *.wasm binary
 src/pages/pdf*.js binary linguist-vendored
+pre-release-plugins/converter/browser/mediabunny.js binary linguist-vendored
+pre-release-plugins/converter/browser/ac3.js binary linguist-vendored
+pre-release-plugins/converter/browser/dts.js binary linguist-vendored
+pre-release-plugins/converter/browser/truehd.js binary linguist-vendored

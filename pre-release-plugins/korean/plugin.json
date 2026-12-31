@@ -1,0 +1,13 @@
+{
+  "id": "korean",
+  "name": "Korean",
+  "version": "1.0.0-pre_release",
+  "author": "Awoovie",
+  "description": "Keeps Korean movies and series out of Movies and Series, in a tab of their own.",
+  "github": "https://github.com/maybeJari/Awoovie/tree/pre-release/pre-release-plugins/korean",
+  "app": "1.3.0-pre_release.2",
+  "tab": {
+    "place": "main",
+    "order": 35
+  }
+}

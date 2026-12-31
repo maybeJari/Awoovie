@@ -36,7 +36,7 @@ from core.plugin_api import (
     write_json,
 )
 
-from .big import BIG, FOLDER, FULL, MOST_TITLES, NEWEST, BigLibrary, title_row
+from .big import BIG, FOLDER, FULL, MOST_TITLES, NEWEST, BigLibrary, is_korean, title_row
 from .room import GRACE, PAGE as PAGE_STAYS, Counted, Room
 
 REFRESH = 15 * 60
@@ -343,6 +343,7 @@ def convert_item(server, item):
         "server": server["id"],
         "converted": False,
         "anime": False,
+        "korean": is_korean(item),
         "genres": item.get("Genres") or [],
         "subs": subs,
         "burned": False,
@@ -743,6 +744,7 @@ class Jellyfins(Plugin):
             if item:
                 item["remote"]["image"] = title
                 item.update(key=f"{server['id']}|{title}", genres=row[4], anime=bool(row[5]))
+                item["korean"] = row[9:10] == [1]
                 items.append({**item, "title": row[1]} if series else item)
         return items
 
@@ -1202,7 +1204,7 @@ class Jellyfins(Plugin):
                 asked = {**query, "startIndex": start, "limit": size, "fields": fields}
                 return self._patiently(server, "/Items?" + urllib.parse.urlencode(asked))
 
-            answer = page(TITLES, "Genres,RecursiveItemCount,ChildCount")
+            answer = page(TITLES, "Genres,RecursiveItemCount,ChildCount,ProductionLocations")
             raws = answer["Items"]
             if not raws:
                 return
@@ -1273,11 +1275,16 @@ class Jellyfins(Plugin):
     def _read_small(self, server, before):
         # every movie and episode with the details of its file
         found = {}
-        # episodes don't have genres, their series does
-        genres = {raw["Id"]: raw.get("Genres") for raw in self._read(server, "Series", "Genres")}
-        for raw in self._read(server, "Movie,Episode", "MediaSources,DateCreated,Chapters,Genres"):
+        # episodes don't have genres or a country, their series does
+        genres, korean = {}, set()
+        for raw in self._read(server, "Series", "Genres,ProductionLocations"):
+            genres[raw["Id"]] = raw.get("Genres")
+            korean |= {raw["Id"]} if is_korean(raw) else set()
+        fields = "MediaSources,DateCreated,Chapters,Genres,ProductionLocations"
+        for raw in self._read(server, "Movie,Episode", fields):
             item = convert_item(server, raw)
             if item:
+                item["korean"] = item["korean"] or raw.get("SeriesId") in korean
                 item["genres"] = item["genres"] or genres.get(raw.get("SeriesId")) or []
                 found[item["url"]] = item
         anime = self._anime(server)

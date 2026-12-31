@@ -1,4 +1,5 @@
-// plays an original that the server converts piece by piece
+// plays an original that is converted piece by piece, by a server or here in the browser. For the browser a
+// plugin gives { duration, codecs, read, goodbye }. read(at) is a promise of what comes next, null at the end
 class LiveStream {
   constructor(source, failed) {
     Object.assign(this, source, { failed });
@@ -49,8 +50,9 @@ class LiveStream {
   async run() {
     this.source.duration = this.duration;
     this.buffer = this.source.addSourceBuffer(
-      `video/mp4; codecs="avc1.64002a${this.audio ? ',mp4a.40.2' : ''}"`,
+      `video/mp4; codecs="${this.codecs || 'avc1.64002a' + (this.audio ? ',mp4a.40.2' : '')}"`,
     );
+    if (this.read) return this.follow();
     const last = this.parts.length - 1;
     const first = await this.get(this.init);
     if (!first) throw new Error();
@@ -82,17 +84,37 @@ class LiveStream {
         await new Promise((done) => setTimeout(done, 500));
         continue;
       }
-      const old = video.currentTime - 30;
-      if (this.buffer.buffered.length && this.buffer.buffered.start(0) < old)
-        await this.change(() => this.buffer.remove(0, old));
-      await this.change(() => this.buffer.appendBuffer(data));
+      await this.add(data);
+    }
+  }
+  async add(data) {
+    // what was seen long ago makes room
+    const old = video.currentTime - 30;
+    if (this.buffer.buffered.length && this.buffer.buffered.start(0) < old)
+      await this.change(() => this.buffer.remove(0, old));
+    await this.change(() => this.buffer.appendBuffer(data));
+  }
+  async follow() {
+    while (!this.stopped) {
+      const end = this.end();
+      const data = end - video.currentTime < 30 && end < this.duration - 0.1 && (await this.read(end));
+      if (this.stopped) return;
+      if (data) {
+        await this.add(data);
+        continue;
+      }
+      // the video can be a little shorter than the file says
+      if ((data === null || end >= this.duration - 0.1) && this.source.readyState === 'open')
+        this.source.endOfStream();
+      await new Promise((done) => setTimeout(done, 500));
     }
   }
   stop() {
     this.stopped = true;
     this.request?.abort();
     video.onseeking = null;
-    if (this.goodbye) navigator.sendBeacon?.(this.goodbye);
+    if (this.read) this.goodbye();
+    else if (this.goodbye) navigator.sendBeacon?.(this.goodbye);
   }
 }
 const NATIVE_HLS = 'webkitShowPlaybackTargetPicker' in video || !window.MediaSource;
@@ -303,22 +325,28 @@ async function play(title, file, original) {
   file.subs.forEach((s, i) => {
     if (texts[i]) addTrack(s.label, texts[i]);
   });
-  const wanted = store.get('subs'),
-    tracks = [...video.textTracks];
-  // null = never picked, '' = off
-  const first = tracks.find((t) => t.label === wanted) || (wanted === null && usualTrack(tracks));
-  showTrack(first || null);
-  now.ready = true;
+  const tracks = [...video.textTracks],
+    first = usualSub(
+      file,
+      tracks.map((t) => t.label),
+    );
+  showTrack(tracks.find((t) => t.label === first) || null);
+  now.ready = performance.now();
   drawSubs();
 }
-function usualTrack(tracks) {
-  const full = tracks.filter((t) => !t.label.includes('forced'));
-  const mine = navigator.languages.map((l) => l.split('-')[0].toUpperCase());
-  for (const code of [...mine, 'EN']) {
-    const track = full.find((t) => t.label.split(' ')[0] === code);
-    if (track) return track;
+// the subtitles a video starts with: what this person picked before, what the owner prefers, then what the
+// browser is in
+function usualSub(file, labels) {
+  // null = never picked, '' = off. The older 'subs' also has ones that nobody picked, so only off counts there
+  const picked = store.get('subtitles') ?? (store.get('subs') === '' ? '' : null);
+  if (picked === '' || labels.includes(picked)) return picked;
+  const full = labels.filter((l) => !l.includes('forced'));
+  const mine = [file.captions ?? status.captions ?? store.get('captions') ?? '', ...navigator.languages.map((l) => l.split('-')[0])];
+  for (const code of [...mine, 'en']) {
+    const label = full.find((l) => l.split(' ')[0] === code.toUpperCase());
+    if (label) return label;
   }
-  return full[0];
+  return full[0] || '';
 }
 function addTrack(label, text) {
   const vtt = /^\uFEFF?WEBVTT/.test(text) ? text : toVtt(text);
@@ -339,6 +367,11 @@ let shownTrack = null;
 function showTrack(track) {
   shownTrack = track;
   for (const t of video.textTracks) t.mode = t === track ? 'showing' : 'disabled';
+}
+function pickTrack(track) {
+  showTrack(track);
+  // ones from a file of their own are not there next time
+  if (!track || now.file.subs.some((s) => s.label === track.label)) store.set('subtitles', track?.label || '');
 }
 const names = new Intl.DisplayNames(['en'], { type: 'language' });
 const pretty = (l) =>
@@ -376,7 +409,7 @@ $('subs').onchange = () => {
     $('subfile').click();
     return;
   }
-  showTrack(v === 'off' ? null : video.textTracks[v]);
+  pickTrack(v === 'off' ? null : video.textTracks[v]);
 };
 $('subfile').onchange = async () => {
   const f = $('subfile').files[0];
@@ -437,8 +470,11 @@ video.textTracks.onchange = () => {
   // chrome likes to turn on extra ones by itself
   if (showing.length > 1) return showTrack(shownTrack);
   if (!now?.ready) return;
-  shownTrack = on || null;
-  if (!on || now.file.subs.some((s) => s.label === on.label)) store.set('subs', on ? on.label : '');
+  // the browser has a menu of its own, but it also turns some on by itself when a video starts
+  if ((on || null) !== shownTrack) {
+    if (performance.now() - now.ready < 1500) return showTrack(shownTrack);
+    pickTrack(on || null);
+  }
   drawSubs();
 };
 video.onended = () => {
@@ -625,7 +661,7 @@ function toggleSubs() {
     return wake();
   }
   if (on) stage.lastTrack = on.label;
-  showTrack(on ? null : tracks.find((t) => t.label === stage.lastTrack) || tracks[0]);
+  pickTrack(on ? null : tracks.find((t) => t.label === stage.lastTrack) || tracks[0]);
   placeCues();
   wake();
 }

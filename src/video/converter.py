@@ -56,7 +56,7 @@ def external_subs(source):
             p.stem.lower() == stem or p.stem.lower().startswith(stem + ".")
         ):
             found.append((p, p.stem[len(stem) :]))
-        elif p.is_dir() and p.name.lower() in {"subs", "subtitles"}:
+        elif p.name.lower() in {"subs", "subtitles"} and p.is_dir():
             folder = p / source.stem
             if not folder.is_dir():
                 if len(videos) != 1:
@@ -116,6 +116,16 @@ def find_gpu(ffmpeg):
         except OSError:
             break
     return ""
+
+
+gpus = {}
+
+
+def gpu_encoder(ffmpeg, quality):
+    # what FFmpeg needs to use the graphics card, ("", []) when there is none that works
+    if ffmpeg not in gpus:
+        gpus[ffmpeg] = find_gpu(ffmpeg)
+    return gpus[ffmpeg], GPU_ENCODERS[gpus[ffmpeg]](quality) if gpus[ffmpeg] else []
 
 
 class Converter:

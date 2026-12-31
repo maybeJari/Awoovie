@@ -87,6 +87,21 @@ async function findAbout(t) {
   if (!about?.text) setTimeout(() => abouts.delete(t.key), 60000);
   if (shownTitle === t.key && $('dlg').open) open(everything().find((n) => n.key === t.key) || t);
 }
+// what a file plays in when nobody chooses anything
+function languagesOf(f) {
+  const nameOf = (code) => pretty(code.toUpperCase());
+  const subs = f.subs?.length ? usualSub(f, f.subs.map((s) => s.label)).split(' ')[0] : f.captions;
+  const shown = subs ? nameOf(subs) : '';
+  return [
+    f.spoken && f.spoken !== 'und' && nameOf(f.spoken) + ' Audio',
+    shown && (shown === 'Subtitles' ? shown : shown + ' Subtitles'),
+  ].filter(Boolean);
+}
+// one answer for the whole title, or null when its files are different and each one has to say it
+function sharedLanguages(t) {
+  const found = t.files.filter((f) => !f.server && (f.converted || f.source)).map(languagesOf);
+  return found.every((l) => l.join() === found[0].join()) ? found[0] || [] : null;
+}
 function aboutBox(t) {
   const known = abouts.get(t.key);
   if (!known) {
@@ -103,6 +118,7 @@ function aboutBox(t) {
     about.age,
     tv && seasons && count(seasons, 'Season'),
     tv && (t.files.length || t.count) && count(t.files.length || t.count, 'Episode'),
+    ...(sharedLanguages(t) || []),
   ].filter(Boolean);
   const genres = genresOf(about.genres?.length ? about.genres : t.genres);
   return el(
@@ -135,11 +151,12 @@ function kindOf(t) {
 function open(t) {
   shownTitle = t.key;
   const d = $('dlg'),
-    at = d.scrollTop;
+    at = d.scrollTop,
+    differ = !sharedLanguages(t);
   d.replaceChildren(
     heading(t.title, t.poster, kindOf(t), ...tellPlugins('titleButtons', t).flat()),
     aboutBox(t),
-    ...t.files.map(row),
+    ...t.files.map((f) => row(f, differ)),
     ...(t.closed || !t.files.length ? [el('p', { className: 'meta', textContent: filesNote(t) })] : []),
   );
   showSheet();
@@ -187,7 +204,7 @@ function subtitleLinks(f) {
 }
 const bars = new Map();
 const aboutLine = (s) => about(s).replace(/While Playing$/, '$&.');
-function row(f) {
+function row(f, languages) {
   if (f.server) return askPlugins('row', f) || el('div', { className: 'row', textContent: f.name });
   const ep = episode(f) && episode(f) + ' · ',
     seen = progress(f),
@@ -202,6 +219,7 @@ function row(f) {
     info.append(el('div', { className: 'seen' }, fill));
     requestAnimationFrame(() => requestAnimationFrame(() => (fill.style.width = part * 100 + '%')));
   };
+  const spoken = languages ? languagesOf(f).join(' · ') : '';
   const original = f.source
     ? [
         el('button', {
@@ -215,6 +233,7 @@ function row(f) {
     : [];
   if (f.converted) {
     line(withLength(f) + (f.burned ? ' · Subtitles in Picture' : ''));
+    if (spoken) line(spoken);
     if (f.days) line(`Deleted in ${f.days} Day${f.days === 1 ? '' : 's'} If Not Opened`);
     if (f.source) line(`Original: ${gb(f.source.bytes)}, ${aboutLine(f.source)}`);
     if (seen) bar(seen);
@@ -240,22 +259,32 @@ function row(f) {
       error: 'Converting failed. The original may be damaged or still downloading.',
     }[job?.state] || 'Not Converted';
   line(`${text} · ${withLength(f)}`);
+  if (spoken) line(spoken);
   if (f.source) line(`Original: ${aboutLine(f.source)}`);
   for (const note of tellPlugins('notes', f).flat()) line(note, 'good');
   if (job?.state === 'running') bar(job.progress / 100);
   else if (seen) bar(seen);
   return el('div', { className: 'row' }, info, ...tellPlugins('buttons', f).flat(), ...original);
 }
+// the server says which tabs have something for this person. While it is off all of them are there, and say it
+// themselves when they are empty
+function showTabs() {
+  for (const b of tabButtons) {
+    const id = b.dataset.f;
+    if (id !== 'all') b.hidden = offline ? quiet.has(id) : !status.tabs?.[id];
+  }
+  glide();
+}
 function setStatus(s) {
   const before = JSON.stringify(status);
   status = s;
-  for (const b of tabButtons) if (b.dataset.f !== 'all') b.hidden = !s.tabs?.[b.dataset.f];
+  store.set('captions', s.captions ?? ''); // for videos of other servers while this one is off
+  showTabs();
   // the plugin was turned off while its tab was open
   if (tabButtons.some((b) => b.hidden && b.dataset.f === filter)) tabButtons[0].click();
   $('admin').hidden = !s.admin && !isAdmin;
   $('whoami').textContent = s.user;
   $('password').hidden = s.admin; // the main account does that in the app
-  glide();
   syncPlaces(s.user, s.places);
   pluginStatus(s.plugins);
   if (JSON.stringify(s) === before) return;
@@ -341,13 +370,16 @@ function showLoading(text) {
   $('loading').hidden = !text;
   $('loading').lastChild.textContent = text;
 }
-// what the type lists of plugins show, anime has its own place
+// what the type lists of plugins show, anime and Korean titles have their own places
 const TYPES = {
-  movie: (t) => t.kind === 'movie' && !t.anime,
-  tv: (t) => t.kind === 'tv' && !t.anime,
+  movie: (t) => t.kind === 'movie' && !t.anime && !t.korean,
+  tv: (t) => t.kind === 'tv' && !t.anime && !t.korean,
   anime: (t) => t.anime,
   'anime-movie': (t) => t.kind === 'movie' && t.anime,
   'anime-tv': (t) => t.kind === 'tv' && t.anime,
+  korean: (t) => t.korean && !t.anime,
+  'korean-movie': (t) => t.kind === 'movie' && TYPES.korean(t),
+  'korean-tv': (t) => t.kind === 'tv' && TYPES.korean(t),
 };
 // titles, music and books from the servers of others can be left out, on every tab that has them
 const hidesOthers = () => $('nojelly').checked;
@@ -497,6 +529,7 @@ function markCard(card, t) {
 }
 // what the plugin with the servers of others is called, a newer one has another name
 const sharedName = () => $('tabs').querySelector('[data-f=other-servers]')?.textContent.trim() || 'Other Servers';
+const NOTHING_NOW = 'Nothing Here While the Host Server Is Offline';
 function draw() {
   // a plugin draws its tab by itself, or says which titles belong in it
   const tab = openTab(),
@@ -505,15 +538,17 @@ function draw() {
     mixed = filter === 'all',
     belongs = (t) => !tab?.shows || tab.shows(t),
     others = own ? !!tab.others?.() : !shared && jelly.titles.some(belongs),
-    onlyShared = !own && others && !hidesOthers() && offline && jelly.offline,
+    // also when a category has nothing in it, the others still do
+    away = !own && offline && jelly.offline && jelly.titles.length > 0,
+    onlyShared = away && !hidesOthers(),
     blank = offline && !onlyShared && !(hosted && ownTabs.includes(filter));
-  showSign(blank && 'hostoff', 'Host Server is Offline');
+  showSign(blank && (mixed ? 'hostoff' : 'nothing'), mixed ? 'Host Server is Offline' : NOTHING_NOW, !mixed);
   drawResume();
   tellPlugins('notFound', '');
   for (const id of ['ready', 'sort']) $(id).hidden = own || blank;
   if (mixed) $('ready').hidden = true;
   $('genre').hidden = true;
-  $('hidejelly').hidden = !others || (blank && (own || !jelly.offline));
+  $('hidejelly').hidden = !(others || (away && !shared)) || (blank && (own || !jelly.offline));
   showControls(blank);
   $('grid').classList.remove('songs');
   if (shared || onlyShared) $('ready').hidden = true;
@@ -555,7 +590,10 @@ function draw() {
   fillGrid(visible.map(titleEntry), shown.length);
   for (const t of visible) markCard(cards.get(t.key).node, t);
   $('count').textContent = waiting ? '' : `${shown.length} Title${shown.length === 1 ? '' : 's'}`;
-  const sign = !waiting && !shown.length && tab?.sign?.();
+  // nothing in one category or search does not mean that the tab is empty
+  const picked = !shared && (q || $('genre').value || tab?.controls.some((c) => c.selectedIndex > 0));
+  const empty = !waiting && !shown.length && !picked,
+    sign = empty && (onlyShared && !mixed ? ['nothing', NOTHING_NOW, true] : !onlyShared && tab?.sign?.());
   if (sign) showSign(...sign);
   $('empty').hidden = shown.length > 0 || !!waiting || !!sign;
   if (!$('empty').hidden && !shared && !offline) tellPlugins('notFound', $('q').value.trim());
@@ -635,6 +673,7 @@ function group(items) {
         poster: f.poster,
         server: f.server,
         anime: false,
+        korean: false,
         genres: [],
         added: 0,
         files: [],
@@ -642,6 +681,7 @@ function group(items) {
     const g = groups.get(f.key);
     g.files.push(f);
     g.anime ||= !!f.anime && plugins.has('anime');
+    g.korean ||= !!f.korean && keepsApart('korean');
     if (!g.genres.length) g.genres = f.genres || [];
     g.added = Math.max(g.added, f.added);
   }

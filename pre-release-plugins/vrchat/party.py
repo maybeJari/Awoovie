@@ -46,8 +46,10 @@ def chosen(look):
 
 
 def source_of(item, look=NO_LOOK):
-    # a converted file only has one language, and its subtitles are not in it. Anime needs those as well.
-    original = original_of(item) if item["converted"] and (item.get("anime") or any(look)) else ""
+    # a converted file only has one language, and its subtitles are not in it. Anime and what is in another
+    # language than the preferred subtitles need those as well.
+    needs = item.get("drawn") or item.get("anime") or any(look)
+    original = original_of(item) if item["converted"] and needs else ""
     return original if original and os.path.isfile(original) else path_of(item)
 
 

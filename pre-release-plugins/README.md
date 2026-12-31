@@ -16,7 +16,8 @@ showing, also when someone pauses, skips or picks another video. Turn it off to 
 the website goes on.
 
 - It is a live stream: everything arrives 10 to 15 seconds later, and a pause is a picture with a pause sign.
-- It needs an AVPro player and "Convert Originals While They Play" in the settings of Online Converter.
+- It needs an AVPro player and Online Converter, which is turned on with it. "Convert Originals While They Play" has
+  to be on in the settings of that one, or "Transcode on This Server" in its pre-release version.
 - Others with an account can join the party in their browser. It is on the front page with a Join button and says
   "Also in VRChat".
 - Any watch party on the front page has "Copy VRChat Link" next to Join, to watch it in VRChat without joining in a
@@ -28,6 +29,17 @@ A movie or series with more than one language has "VRChat Audio" on its page, an
 The subtitles are drawn into the picture. Copy a new link after you choose. Default is what the app does by itself:
 the preferred audio from Settings, and for anime Japanese with English subtitles.
 
+**Online Converter** now has everything that converts videos while they play, so it gets updates of its own and other
+plugins can do it in another way. Its settings have two ways, which can be used together:
+
+- "Transcode on This Server" is what it always did, with a limit for how many at the same time. VRChat, TV apps and
+  iPhones always use this one, because their players can't convert by themselves.
+- "Transcode in the Viewer's Browser" can be before this server, when this server can't (it is off or full), or never.
+  The picture stays as it is and only the sound is made new, from AC3, EAC3, DTS, TrueHD and others. The browser gets
+  the whole original, so this takes more upload. When a browser can't do it, this server does.
+- It needs Awoovie 1.3.0-pre_release.2. What is in its folder `browser` comes from
+  [Mediabunny](https://mediabunny.dev), see the [licenses](converter/browser/README.md).
+
 **Watch Together** can also let people in who have no account. Turn on "Invite Links Work Without an Account" in its
 settings in the app. The invite link of a watch party then opens a page where they type a name and watch along.
 
@@ -36,6 +48,10 @@ settings in the app. The invite link of a watch party then opens a page where th
 - Guests only see what the party is watching, not the library. Only whoever started the party can play, pause and skip.
 - When everyone with an account has left, the party ends after two minutes.
 - Turning the setting off sends all guests away. Videos from a Jellyfin are not shown to them.
+
+**Korean** is a new tab for Korean movies and series, the way Anime has one. They leave Movies and Series while it is
+on. The app looks up what is Korean, and a folder called "Korean" or "K-Drama" counts too. With Other Servers it also
+has the Korean titles from those.
 
 **Radio** is a new tab with stations from all over the world, by country, genre or name. The star keeps a station in
 "My Stations", everyone has their own. The radio plays on while you look around, and stops when a video or song starts.

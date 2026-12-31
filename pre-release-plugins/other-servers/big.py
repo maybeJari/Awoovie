@@ -13,8 +13,17 @@ MOST_TITLES = 400_000
 FULL, NEWEST = 6 * 3600, 3600  # seconds between reading all titles, and only the newest ones
 OPENED = 10_000  # videos of opened titles that are remembered
 FRESH = 3600  # an opened title is read again after this
-FORMAT = 4  # raised when the titles have to be read again after an update
+FORMAT = 5  # raised when the titles have to be read again after an update
 FOLDER = DATA / "big-libraries"
+
+
+def is_korean(raw):
+    # some servers know the language it was made in, others only the countries
+    language = raw.get("OriginalLanguage")
+    if language:
+        return language.lower() in ("ko", "kor")
+    places = raw.get("ProductionLocations") or [""]
+    return places[0] == "KR" or "korea" in places[0].lower() and "north" not in places[0].lower()
 
 
 def title_row(raw, anime, added, watched):
@@ -36,6 +45,7 @@ def title_row(raw, anime, added, watched):
         added,
         episodes if series else 1,
         seasons if series else 0,
+        1 if is_korean(raw) else 0,
     ]
 
 

@@ -3,20 +3,21 @@
 # arguments that can be left out. plugin_check.py looks after that. See docs/plugins.md
 import re
 import time
+from pathlib import Path
 
-from core.pluginhost import Offline, Pass, Plugin, Redirect, Reply, Request, asking, host
+from core.pluginhost import Busy, Moved, Offline, Pass, Plugin, Redirect, Reply, Request, asking, host
 from core.settings import DATA, LOGIN_PORT, SITE, config
-from video import library, media
+from video import converter, library, media
 from video.intros import NAMES
 from video.library import posters
 from video.posters import plain
-from video.streams import NOTHING, Busy
 from website import hosting, services, web
 
 __all__ = [
     "DATA",
     "SITE",
     "Busy",
+    "Moved",
     "Offline",
     "Pass",
     "Plugin",
@@ -33,6 +34,7 @@ __all__ = [
     "file_id",
     "file_link",
     "find_original",
+    "gpu_encoder",
     "has_hosting",
     "home_address",
     "hosted_link",
@@ -46,6 +48,7 @@ __all__ = [
     "own_link",
     "path_of",
     "plain",
+    "play_settings",
     "plays_directly",
     "playlist_of",
     "poster_file",
@@ -59,6 +62,8 @@ __all__ = [
     "share_address",
     "shown",
     "stream_piece",
+    "subtitle_files",
+    "subtitle_text",
     "upload_soon",
     "video_link",
     "visitor",
@@ -82,9 +87,9 @@ def file_id(text):
     return media.file_id(text)
 
 
-def run(args):
+def run(args, folder=None):
     # a program without a window, returns what subprocess.run does
-    return media.run(args)
+    return media.run(args, cwd=folder)
 
 
 def ffmpeg(args):
@@ -252,6 +257,8 @@ def visitor():
 
 # ---- converting while it plays
 
+NOTHING = b"\x47\x1f\xff\x10" + b"\xff" * 184  # a piece of a ts video that players ignore
+
 
 def converts_live():
     return web.live()
@@ -275,13 +282,41 @@ def stream_piece(path, viewer, number, original="", wait=25, audio="", subtitles
     end = time.time() + wait
     while True:
         try:
-            stream = web.streams.get(path, "ts", viewer, number, (audio, subtitles))
-            break
+            return web.streams.piece(path, "ts", viewer, number, (audio, subtitles)) or NOTHING
         except Busy:
             if time.time() > end:
                 raise
             time.sleep(1)
-    data = stream.part(number)
-    if stream.failed:
-        raise RuntimeError("This video could not be played")
-    return data or NOTHING
+
+
+# ---- for a plugin that converts by itself, see transcoder() in pluginhost.py
+
+
+def gpu_encoder(quality):
+    # for FFmpeg: the name of the encoder and what goes after it, ("", []) without a graphics card that works
+    # or when the owner turned that off. A lower quality is better, 22 is good
+    return converter.gpu_encoder(config["ffmpeg"], quality) if config["use_gpu"] else ("", [])
+
+
+def play_settings(path, kind):
+    # the languages the owner wants for this file. kind is m4s for the website, which can show subtitles by itself.
+    # The ones in "subtitles" are for in the picture, when the audio is in another language
+    cfg, subtitles = library.look_of(config, path, kind)
+    return {"audio": media.lang_code(cfg["audio_language"]), "subtitles": subtitles}
+
+
+def subtitle_files(path):
+    # the files with subtitles that belong to this video, as (path, language). The ones next to it come first
+    ours = Path(config["media_dir"]) / "Captions"
+    found = []
+    for file in ours.iterdir() if ours.is_dir() else []:
+        name, stem = file.name.lower(), Path(path).stem
+        if name.startswith(stem.lower() + ".") and name.endswith(".srt") and ".forced" not in name:
+            found.append((file, media.lang_code(name[len(stem) + 1 :].split(".")[0])))
+    # Film.en.srt before Film.en.2.srt
+    return [*converter.external_subs(path), *sorted(found, key=lambda f: (len(f[0].name), f[0].name))]
+
+
+def subtitle_text(file):
+    # whatever letters it was saved with
+    return converter.decode_text(Path(file).read_bytes())

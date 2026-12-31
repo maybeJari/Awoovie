@@ -1,3 +1,5 @@
+# What converts videos while they play when Online Converter is a version that does not do that by itself yet.
+# It goes away when the pre-release version of that plugin becomes the stable one, change that one instead.
 import math
 import os
 import struct
@@ -6,6 +8,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from core.pluginhost import Busy, Moved
 from video import media
 from video.converter import GPU_ENCODERS, find_gpu, wanted_audio
 from video.drawn import language
@@ -18,17 +21,7 @@ QUIET = 120  # the log says a video stopped after this, a player often comes bac
 LOADED = 600
 MAX_MBPS = 8
 TS_VIDEO, TS_TABLES = 0x100, (0, 0x1000)
-NOTHING = b"\x47\x1f\xff\x10" + b"\xff" * 184  # a ts packet that players ignore
 CONTAINERS = (b"moov", b"trak", b"mdia", b"moof", b"traf")
-
-
-class Busy(Exception):
-    pass
-
-
-class Moved(Exception):
-    # the viewer skipped somewhere else before this piece was ready
-    pass
 
 
 def boxes(data, start=0, end=None):
@@ -437,6 +430,13 @@ class Streams:
             stream.viewers[viewer] = time.time()
             self._note(self.logged[path, kind]["players"], viewer, number)
             return stream
+
+    def piece(self, path, kind, viewer, number, choice=("", "")):
+        stream = self.get(path, kind, viewer, number or 0, choice)
+        data = stream.init() if number is None else stream.part(number)
+        if stream.failed:
+            raise RuntimeError("This video could not be played")
+        return data
 
     @staticmethod
     def _note(players, viewer, number):

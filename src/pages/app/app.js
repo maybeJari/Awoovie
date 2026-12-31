@@ -867,6 +867,8 @@ const FIELDS = [
   ['extensions', 'File Types'],
   ['audio_language', 'Preferred Audio (e.g. en, ja)'],
   ['anime_audio', 'Preferred Audio for Anime (e.g. ja, en)'],
+  ['korean_audio', 'Preferred Audio for Korean Movies and Series (e.g. ko, en)'],
+  ['subtitle_language', 'Preferred Subtitles (e.g. en, fi, Empty = Automatic)'],
   ['crf', 'Quality (CRF, Lower = Better)', 'number', [0, 51]],
   ['preset', 'Encoder Speed'],
   ['use_gpu', 'Use the Graphics Card When Possible', 'check'],
@@ -1136,7 +1138,9 @@ $('form').onsubmit = async (e) => {
 };
 
 function glide() {
-  const on = $('tabs').querySelector('.on'),
+  const tab = $('tabs').querySelector('.on'),
+    // on phones it can be one of those behind More
+    on = tab.offsetWidth ? tab : $('more'),
     g = $('glide').style;
   g.width = on.offsetWidth + 'px';
   g.height = on.offsetHeight + 'px';
@@ -1203,15 +1207,31 @@ const pages = {
   settings: loadSettings,
   logs: loadLog,
 };
+// without its icon and number
+const nameOf = (tab) =>
+  [...tab.childNodes]
+    .filter((n) => n.nodeType === Node.TEXT_NODE)
+    .map((n) => n.data.trim())
+    .join('');
+// the tabs that don't fit at the bottom of a phone
+function showMore(open) {
+  $('tabs').classList.toggle('open', open);
+  $('more').setAttribute('aria-expanded', open);
+  glide();
+}
+addEventListener('click', (e) => $('tabs').contains(e.target) || showMore(false));
+addEventListener('keydown', (e) => e.key === 'Escape' && showMore(false));
 $('tabs').onclick = (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  for (const o of $('tabs').querySelectorAll('button')) {
+  showMore(b.id === 'more' && !$('tabs').classList.contains('open'));
+  if (b.id === 'more') return;
+  $('morename').textContent = b.classList.contains('first') ? 'More' : nameOf(b);
+  for (const o of $('tabs').querySelectorAll('[data-tab]')) {
     o.classList.toggle('on', o === b);
     $(o.dataset.tab).hidden = o !== b;
   }
   scrollTo(0, 0);
-  b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   glide();
   pages[b.dataset.tab]();
 };

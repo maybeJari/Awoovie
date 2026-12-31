@@ -25,7 +25,7 @@ from core.plugin_api import (
 from .party import NO_LOOK, Party, chosen, file_of, place_of, source_of
 
 try:
-    from core.plugin_api import languages_of
+    from core.plugin_api import languages_of, play_settings
 except ImportError:  # an app from before this
     languages_of = None
 
@@ -181,16 +181,28 @@ class VRChat(Plugin):
 
     def _languages(self, urls):
         # of a few files of a movie or series, reading all of them would take long
-        found = {"audio": [], "subtitles": []}
+        found = {"audio": [], "subtitles": [], "usual": {}}
         items = [i for part in library_items() for i in part if i["url"] in urls and shown(i)]
         for item in items if languages_of and converts_live() else []:
             try:
                 path = source_of(item, ("x", "x"))
                 for kind, languages in languages_of(path).items():
                     found[kind] += [code for code in languages if code not in found[kind]]
+                found["usual"] = found["usual"] or self._usual(source_of(item, NO_LOOK))
             except (OSError, RuntimeError, ValueError):
                 continue  # not a video, or still being written
         return found
+
+    @staticmethod
+    def _usual(path):
+        # what plays when nobody chooses anything
+        there, look = languages_of(path), play_settings(path, "ts")
+        audio = look["audio"] if look["audio"] in there["audio"] else next(iter(there["audio"]), "")
+        wanted = look["subtitles"]
+        return {
+            "audio": audio,
+            "subtitles": wanted if wanted in there["subtitles"] and wanted != audio else "off",
+        }
 
     def status(self, user):
         on = self.setting("parties") and converts_live()

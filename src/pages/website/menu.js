@@ -31,7 +31,7 @@ function openMenu(items, x, y) {
     [...document.querySelectorAll('dialog[open]')].at(-1) ||
     document.body
   ).append(menuBox);
-  menuBox.showPopover();
+  if (!menuBox.matches(':popover-open')) menuBox.showPopover();
   const { width, height } = menuBox.getBoundingClientRect();
   menuBox.style.left = Math.max(8, Math.min(x, innerWidth - width - 8)) + 'px';
   menuBox.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px';
@@ -47,15 +47,63 @@ menuBox.onkeydown = (e) => {
 };
 for (const name of ['scroll', 'resize'])
   addEventListener(name, () => menuBox.isConnected && menuBox.hidePopover(), { passive: true });
+const TYPING = 'input, textarea, select, .code';
+function placeAt(node) {
+  while (node && !node.menu) node = node.parentElement;
+  return node;
+}
 document.addEventListener('contextmenu', (e) => {
-  if (e.shiftKey || e.target.closest('input, textarea, select, .code') || String(getSelection())) return;
+  if (e.shiftKey || e.target.closest(TYPING) || String(getSelection())) return;
   e.preventDefault();
-  if (menuBox.contains(e.target)) return;
-  let place = e.target;
-  while (place && !place.menu) place = place.parentElement;
+  if (menuBox.contains(e.target) || held.timer) return;
+  const place = placeAt(e.target);
   // the menu key of a keyboard has no position
   const box = e.target.getBoundingClientRect();
   openMenu((place?.menu || pageMenu)(), e.clientX || box.left + 20, e.clientY || box.top + 20);
+});
+
+// holding a finger on something. iPhones have no contextmenu for that, on Android it can come a bit later
+const held = { timer: 0, x: 0, y: 0, open: false, shut: false };
+const letGo = () => {
+  clearTimeout(held.timer);
+  held.timer = 0;
+};
+document.addEventListener(
+  'touchstart',
+  (e) => {
+    letGo();
+    const [touch] = e.touches,
+      place = placeAt(e.target);
+    // a tap next to the menu only closes it
+    held.shut = held.open && !menuBox.contains(e.target);
+    if (held.shut) return menuBox.hidePopover();
+    if (e.touches.length > 1 || !place || e.target.closest(TYPING)) return;
+    Object.assign(held, { x: touch.clientX, y: touch.clientY });
+    held.timer = setTimeout(() => {
+      // an auto one closes when the finger goes up, because that began outside of it
+      menuBox.popover = 'manual';
+      openMenu(place.menu(), held.x, held.y);
+      held.open = menuBox.matches(':popover-open');
+      if (held.open) navigator.vibrate?.(10);
+    }, 500);
+  },
+  { passive: true },
+);
+document.addEventListener(
+  'touchmove',
+  ({ touches: [touch] }) => Math.hypot(touch.clientX - held.x, touch.clientY - held.y) > 10 && letGo(),
+  { passive: true },
+);
+document.addEventListener('touchcancel', letGo);
+document.addEventListener('touchend', (e) => {
+  letGo();
+  // without this it would also open what is under the finger
+  if (held.shut || (held.open && !menuBox.contains(e.target))) e.preventDefault();
+});
+menuBox.addEventListener('toggle', (e) => {
+  if (e.newState !== 'closed' || !held.open) return;
+  held.open = false;
+  menuBox.popover = 'auto';
 });
 
 const pageMenu = () => [

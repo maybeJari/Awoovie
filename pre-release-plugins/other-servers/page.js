@@ -55,11 +55,13 @@ function collectTitles() {
   const big = jelly.servers.flatMap((s) => (s.big && bigLists.get(s.id)?.titles) || []);
   jelly.titles = [...smallTitles, ...big];
 }
+const koreanTab = () => [...plugins.values()].some((p) => p.keepsApart === 'korean');
 function bigTitles(s, text) {
   const same = new Map(), // titles with the same genres share one list
-    anime = plugins.has('anime');
+    anime = plugins.has('anime'),
+    korean = koreanTab();
   const rows = JSON.parse(`[${text.trimEnd().replaceAll('\n', ',')}]`);
-  return rows.map(([id, title, year, tv, genres, isAnime, added, amount, seasons = 0]) => {
+  return rows.map(([id, title, year, tv, genres, isAnime, added, amount, seasons = 0, isKorean = 0]) => {
     const names = genres.join('|'),
       key = `${s.id}|${id}`;
     if (!same.has(names)) same.set(names, genres);
@@ -73,6 +75,7 @@ function bigTitles(s, text) {
       poster: straightPoster(s, id) || (jelly.offline ? new URL(through, location.origin).href : through),
       server: s.id,
       anime: !!isAnime && anime,
+      korean: !!isKorean && korean,
       genres: same.get(names),
       added,
       count: amount,
@@ -593,6 +596,10 @@ setInterval(() => {
   done.catch(() => {});
 }, 20000);
 
+if (koreanTab()) {
+  const kinds = { korean: 'Korean', 'korean-movie': 'Korean Movies', 'korean-tv': 'Korean Series' };
+  for (const [value, textContent] of Object.entries(kinds)) $('type').append(el('option', { value, textContent }));
+}
 for (const id of ['server', 'type']) $(id).onchange = () => draw();
 $('manage').onclick = openJellyfins;
 

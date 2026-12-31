@@ -12,7 +12,7 @@ import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
-from video.media import read_json, run, write_json
+from video.media import lang_code, read_json, run, write_json
 
 
 @lru_cache(20_000)
@@ -272,6 +272,10 @@ class Posters:
     def genres(self, info):
         return self.details.get(self.key(info), {}).get("genres", [])
 
+    def language(self, info):
+        # the one it was made in, empty when that is not known
+        return self.details.get(self.key(info), {}).get("language", "")
+
     def about(self, info):
         # what the window with details shows, looked up right away for someone who opens it
         key = self.key(info)
@@ -285,7 +289,8 @@ class Posters:
         for key, info in {self.key(i): i for i in items}.items():
             known = self.details.get(key)
             fresh = self.KEEP_DETAILS if known and known.get("text") else self.RETRY_DETAILS
-            if known and time.time() - known["time"] < fresh:
+            # older versions did not keep the language
+            if known and "language" in known and time.time() - known["time"] < fresh:
                 continue
             if self.later.get("about|" + key, 0) > time.time():
                 continue
@@ -304,7 +309,7 @@ class Posters:
         with self.lock:
             # an answer from before is better than none
             found = found or {k: v for k, v in self.details.get(key, {}).items() if k != "time"}
-            self.details[key] = {**found, "time": int(time.time())}
+            self.details[key] = {"language": "", **found, "time": int(time.time())}
             write_json(self.details_file, self.details)
         return bool(found)
 
@@ -355,6 +360,7 @@ class Posters:
             "network": next((n["name"] for n in d.get("networks") or []), ""),
             "ratings": [["TMDB", f"{d['vote_average']:.1f}"]] if d.get("vote_average") else [],
             "genres": [g["name"] for g in d.get("genres", [])],
+            "language": d.get("original_language") or "",
         }
 
     @staticmethod
@@ -369,6 +375,7 @@ class Posters:
             "network": (s.get("network") or s.get("webChannel") or {}).get("name") or "",
             "ratings": [["TVmaze", str(rating)]] if rating else [],
             "genres": s.get("genres", []),
+            "language": lang_code(s.get("language")).replace("und", ""),
         }
 
     def wikipedia_films(self, query, kind, year):
@@ -426,8 +433,9 @@ class Posters:
         def ids(name):
             return [v["id"] for v in values(c["mainsnak"] for c in claims.get(name, []))][:12]
 
-        kinds, ages = ids("P136"), ids("P1657")
-        labels = self._wikidata("|".join(kinds + ages), "labels") if kinds or ages else {}
+        kinds, ages, spoken = ids("P136"), ids("P1657"), ids("P364")
+        asked = "|".join(kinds + ages + spoken[:1])
+        labels = self._wikidata(asked, "labels") if asked else {}
         names = {k: v.get("labels", {}).get("en", {}).get("value", "") for k, v in labels.items()}
         said = " | ".join(names.get(k, "") for k in kinds).lower().replace("animated", "animation")
         ratings = []
@@ -446,6 +454,7 @@ class Posters:
             "age": next((names[k] for k in ages if names.get(k)), ""),
             "ratings": sorted(ratings),
             "genres": [g for g in PLAIN_GENRES if re.search(rf"\b{g.lower()}", said)],
+            "language": lang_code(names.get(spoken[0]) if spoken else "").replace("und", ""),
         }
 
     def set_image(self, key, url):

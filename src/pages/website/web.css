@@ -232,6 +232,18 @@ html:has(dialog[open]) {
   justify-content: flex-start;
   min-width: 0;
 }
+@media (pointer: coarse) {
+  /* holding a finger on it opens our own menu, not a bigger picture or a selection */
+  :is(.card, .song),
+  :is(.card, .song) * {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  :is(.card, .song) img {
+    pointer-events: none;
+  }
+}
 .card.fresh {
   animation: arrive 0.36s var(--ease) backwards;
   animation-delay: calc(var(--n) * 22ms);

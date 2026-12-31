@@ -49,6 +49,14 @@ function pluginCard(p) {
     : (p.wants_early || p.early_version) && hasBoth(p);
   const details = el('div', { className: 'pdetails', hidden: !opened.has(p.id) || !adjustable });
   const toggle = el('input', { type: 'checkbox', className: 'switch', checked: p.on, ariaLabel: p.name });
+  // the app keeps it on while another plugin needs it. A switch that is off itself shows no tooltip
+  const usedBy = (p.on && p.used_by) || [],
+    locked = el('span', { className: 'plock' }, toggle);
+  if (usedBy.length) {
+    toggle.disabled = true;
+    const [use, those] = usedBy.length > 1 ? ['use', 'those'] : ['uses', 'that'];
+    locked.title = `${namesOf(usedBy)} ${use} this plugin as a dependency. Turn ${those} off first.`;
+  }
   toggle.onchange = async () => {
     toggle.disabled = true;
     try {
@@ -131,9 +139,20 @@ function pluginCard(p) {
             }),
           ]
         : []),
+      ...(p.needs?.length
+        ? [
+            el('small', {
+              className: 'dim',
+              textContent: `Needs ${namesOf(p.needs.map((n) => n.name))}`,
+            }),
+          ]
+        : []),
+      ...(usedBy.length
+        ? [el('small', { className: 'dim', textContent: `Used by ${namesOf(usedBy)}`, title: locked.title })]
+        : []),
       ...(p.error ? [el('span', { className: 'bad', textContent: p.error })] : []),
     ),
-    el('div', { className: 'pactions' }, update, more, remove, toggle),
+    el('div', { className: 'pactions' }, update, more, remove, locked),
     details,
   );
 }
@@ -147,10 +166,22 @@ const EARLY =
 // some that come with the app have a stable and a pre-release version
 const hasBoth = (p) => p.has_early && !remote;
 const warning = (p) => (p.early ? EARLY : TRUST);
+const namesOf = (names) => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
 async function togglePlugin(p, on) {
-  if (on && !p.bundled && !(await sure(`Turn On ${p.name}?`, warning(p), 'Turn On', false))) return;
+  const missing = on ? (p.needs || []).filter((n) => !n.on) : [];
+  if (missing.length) {
+    const names = namesOf(missing.map((n) => n.name)),
+      more = missing.length > 1;
+    const text =
+      `${p.name} requires ${names} as ${more ? 'dependencies' : 'a dependency'}. ` +
+      `${more ? 'They are' : 'It is'} turned on too, and ${more ? 'stay' : 'stays'} on while ${p.name} is on.` +
+      (p.bundled ? '' : ` ${warning(p)}`);
+    if (!(await sure(`Turn On ${p.name} and ${names}?`, text, 'Turn On', false))) return;
+  } else if (on && !p.bundled && !(await sure(`Turn On ${p.name}?`, warning(p), 'Turn On', false))) return;
   await api('plugin_toggle', { id: p.id, on });
-  await pluginsChanged(p.script);
+  if (missing.length) say(`Turned on ${namesOf([p.name, ...missing.map((n) => n.name)])}`);
+  // the others can have an app.js as well
+  await pluginsChanged(p.script || missing.some((n) => n.script));
 }
 // what its app.js adds only comes and goes when the page is opened again
 async function pluginsChanged(script) {

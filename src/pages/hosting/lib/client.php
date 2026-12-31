@@ -311,6 +311,7 @@ function convert_item($server, $item)
         'server' => $server['id'],
         'converted' => false,
         'anime' => false,
+        'korean' => is_korean($item),
         'genres' => get($item, 'Genres') ?: [],
         'subs' => $subs,
         'burned' => false,
@@ -421,7 +422,7 @@ function read_more($server)
     $until = time() + 6;
     try {
         do {
-            $answer = $page(1000, 'Genres,RecursiveItemCount,ChildCount');
+            $answer = $page(1000, 'Genres,RecursiveItemCount,ChildCount,ProductionLocations');
             $rows = get($answer, 'Items', []);
             // only files know when they were added, so the first ones of a page tell it for all
             // A Silo only knows it together with the files. The newest one, an old file can be in between
@@ -451,6 +452,7 @@ function read_more($server)
                     max(0, $at['when'] - $n),
                     $series ? $episodes : 1,
                     $series ? $seasons : 0,
+                    is_korean($raw) ? 1 : 0,
                 ];
                 $lines .= json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
             }
@@ -478,6 +480,17 @@ function still_reading($id)
 {
     $file = dirname(__DIR__) . "/private/items-$id-reading.php";
     return is_file($file) ? require $file : null;
+}
+
+// some servers know the language it was made in, others only the countries
+function is_korean($raw)
+{
+    $language = strtolower(get($raw, 'OriginalLanguage', ''));
+    if ($language) {
+        return in_array($language, ['ko', 'kor'], true);
+    }
+    $place = get(get($raw, 'ProductionLocations') ?: [''], 0, '');
+    return $place === 'KR' || (stripos($place, 'korea') !== false && stripos($place, 'north') === false);
 }
 
 function open_title($id, $title, $series)
@@ -524,13 +537,16 @@ function read_library($server, $user)
 {
     $items = [];
     $anime = anime_ids($server, $user);
-    // episodes don't have genres, their series does
-    $genres = array_column(read_items($server, $user, 'Series', 'Genres'), 'Genres', 'Id');
-    foreach (read_items($server, $user, 'Movie,Episode', 'MediaSources,DateCreated,Genres') as $raw) {
+    // episodes don't have genres or a country, their series does
+    $series = read_items($server, $user, 'Series', 'Genres,ProductionLocations');
+    $genres = array_column($series, 'Genres', 'Id');
+    $korean = array_flip(array_column(array_filter($series, 'is_korean'), 'Id'));
+    foreach (read_items($server, $user, 'Movie,Episode', 'MediaSources,DateCreated,Genres,ProductionLocations') as $raw) {
         $item = convert_item($server, $raw);
         if ($item) {
             $item['genres'] = $item['genres'] ?: get($genres, get($raw, 'SeriesId', ''), []);
             $item['anime'] = isset($anime[$item['remote']['image']]);
+            $item['korean'] = $item['korean'] || isset($korean[get($raw, 'SeriesId', '')]);
             $items[$item['url']] = $item;
         }
     }

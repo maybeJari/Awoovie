@@ -10,8 +10,8 @@ function goesOn(f) {
   return files.some((o) => o.episode !== null && later(o) && works(o));
 }
 const withNext = (f) => autoplay.has(f.key) && goesOn(f);
-// converted anime has its subtitles in a file, which players there can't show
-const drawn = (f) => f.converted && f.anime && status.transcode;
+// converted videos have their subtitles in a file, which players there can't show
+const drawn = (f) => f.converted && !!(f.drawn ?? f.anime) && status.transcode;
 // the languages someone picked for a movie or series, empty is what the app chooses
 const looks = JSON.parse(store.get('vrchat-languages') || '{}');
 const lookOf = (key) => ({ audio: '', subtitles: '', ...looks[key] });
@@ -260,7 +260,11 @@ function pickLanguages(t) {
   const box = el('div', { className: 'vrlanguages' });
   const files = t.files.filter((f) => !f.server && works(f)).slice(0, 3);
   if (!status.transcode || t.external || !files.length) return box;
-  const fill = ({ audio, subtitles }) => {
+  const fill = ({ audio, subtitles, usual }) => {
+    const usually = (kind) => {
+      const name = usual?.[kind] === 'off' ? 'None' : usual?.[kind] && nameOf(usual[kind]);
+      return ['', name ? `Default (${name})` : 'Default'];
+    };
     const look = lookOf(t.key);
     const pick = (kind, label, choices) => {
       const input = el(
@@ -280,9 +284,9 @@ function pickLanguages(t) {
     const named = (codes) =>
       codes.map((code) => [code, nameOf(code)]).sort((a, b) => a[1].localeCompare(b[1]));
     box.replaceChildren(
-      ...(audio.length > 1 ? [pick('audio', 'VRChat Audio', [['', 'Default'], ...named(audio)])] : []),
+      ...(audio.length > 1 ? [pick('audio', 'VRChat Audio', [usually('audio'), ...named(audio)])] : []),
       ...(subtitles.length
-        ? [pick('subtitles', 'VRChat Subtitles', [['', 'Default'], ['off', 'None'], ...named(subtitles)])]
+        ? [pick('subtitles', 'VRChat Subtitles', [usually('subtitles'), ['off', 'None'], ...named(subtitles)])]
         : []),
     );
   };

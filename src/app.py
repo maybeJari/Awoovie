@@ -199,7 +199,7 @@ def restart(exe, fresh):
 
 def quiet():
     # a good moment for updates that nobody pressed a button for
-    return not (viewers.items or streams.items or converter.busy())
+    return not (viewers.items or streams.busy() or converter.busy())
 
 
 def tell_updates(names):
