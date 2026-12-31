@@ -57,7 +57,8 @@ one, and you turn it on in the list like any other. They are not confirmed to wo
 may become part of it in the future. When one does, it keeps its settings.
 
 When there is a pre-release version of a plugin that comes with Awoovie, its settings have "Use Pre-Release
-Version". The app sees that when it looks for plugin updates. You get the version that is still being tested, with
+Version". Its card shows the number when that version is newer and works with your Awoovie. The app sees that when
+it looks for plugin updates. You get the version that is still being tested, with
 the same warning. When you turn it off, the plugin goes back to its stable version and keeps its settings.
 Pre-release versions have a number like 1.0.0-pre_release.
 

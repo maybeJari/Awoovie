@@ -42,7 +42,9 @@ function working(textContent, busy, run, className = '') {
 }
 function pluginCard(p) {
   // a pre-release that can't be turned on needs a way back to the stable version
-  const adjustable = p.on ? p.settings.length || panels.has(p.id) || hasBoth(p) : p.wants_early && hasBoth(p);
+  const adjustable = p.on
+    ? p.settings.length || panels.has(p.id) || hasBoth(p)
+    : (p.wants_early || p.early_version) && hasBoth(p);
   const details = el('div', { className: 'pdetails', hidden: !opened.has(p.id) || !adjustable });
   const toggle = el('input', { type: 'checkbox', className: 'switch', checked: p.on, ariaLabel: p.name });
   toggle.onchange = async () => {
@@ -119,6 +121,14 @@ function pluginCard(p) {
                 : 'Not made or checked by Awoovie. Use at your own risk.',
             }),
           ]),
+      ...(p.early_version && hasBoth(p)
+        ? [
+            el('span', {
+              className: 'thirdparty',
+              textContent: `Pre-release ${p.early_version} is available. You can switch to it under Settings.`,
+            }),
+          ]
+        : []),
       ...(p.error ? [el('span', { className: 'bad', textContent: p.error })] : []),
     ),
     el('div', { className: 'pactions' }, update, more, remove, toggle),

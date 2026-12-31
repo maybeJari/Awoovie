@@ -508,6 +508,7 @@ def _plugins(data):
     for plugin in found:
         plugin["new"] = store.newer(plugin["id"])
         plugin["has_early"] = store.has_early(plugin["id"])
+        plugin["early_version"] = store.early_version(plugin["id"])
         plugin["problem"] = store.errors.get(plugin["id"], "")
     return {
         "plugins": found,

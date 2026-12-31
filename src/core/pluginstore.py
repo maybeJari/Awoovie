@@ -198,6 +198,7 @@ class Store:
         self.checked = known.get("checked", 0)
         self.limited = known.get("limited", 0)  # until when GitHub does not answer
         self.names = known.get("names", [])  # the folders with pre-release plugins on GitHub
+        self.previews = known.get("previews", {})  # the pre-release versions that nobody chose yet
 
     def newer(self, name):
         # the version it can be updated to
@@ -212,6 +213,19 @@ class Store:
         if not entry.bundled:
             return False
         return entry.wants_early or entry.own_id in self.names or bool(host.early_folder(entry.own_id))
+
+    def early_version(self, name):
+        # the pre-release version someone could switch to, "" when there is none for this app
+        entry = host.entry(name)
+        if not entry.bundled or entry.wants_early:
+            return ""
+        here = host.early_folder(entry.own_id)
+        if here:
+            about = read_manifest(here)
+            found = about["version"] if numbers(about["app"]) <= numbers(VERSION) else ""
+        else:
+            found = self.previews.get(entry.own_id, "")
+        return found if found and is_newer({"version": found}, entry, True) else ""
 
     def waiting(self):
         return [host.entries[i].about["name"] for i in list(self.new) if self.newer(i)]
@@ -253,6 +267,21 @@ class Store:
                 done = done and isinstance(error, (LookupError, ValueError))
                 return "", "Not found on GitHub" if isinstance(error, LookupError) else str(error)
 
+        def look_early(name):
+            before = self.previews.get(name, "")
+            if time.time() < self.limited:
+                return before
+            try:
+                about = published(f"{EARLY}/{name}")
+                return about["version"] if numbers(about["app"]) <= numbers(VERSION) else ""
+            except LimitReached as error:
+                self.limited = error.until
+            except (LookupError, ValueError):
+                return ""
+            except RuntimeError as error:
+                log(f"Could not look at the pre-release of {name}", "warning", error, simple=False)
+            return before
+
         try:
             self._read_names()
         except LimitReached as error:
@@ -264,6 +293,8 @@ class Store:
             log("Could not look for pre-release plugins", "warning", error, simple=False)
         with ThreadPoolExecutor(4) as pool:
             answers = dict(zip([e.id for e in asked], pool.map(look, asked)))
+            both = [e.own_id for e in asked if e.bundled and not e.wants_early and e.own_id in self.names]
+            self.previews = dict(zip(both, pool.map(look_early, both)))
         self.new = {i: version for i, (version, _) in answers.items() if version}
         self.errors = {i: error for i, (_, error) in answers.items() if error}
         # when GitHub was not there it can be tried again right away
@@ -272,7 +303,8 @@ class Store:
 
     def _keep(self):
         about = {"new": self.new, "errors": self.errors, "checked": self.checked, "limited": self.limited}
-        media.write_json(self.file, {"app": VERSION, "names": self.names, **about})
+        found = {"names": self.names, "previews": self.previews}
+        media.write_json(self.file, {"app": VERSION, **found, **about})
 
     def _read_names(self):
         try:
@@ -393,6 +425,7 @@ class Store:
             if not early:
                 self.checked = 0  # there can be a stable update that was not offered
             if not early and entry.early:
+                self.previews[entry.own_id] = entry.about["version"]
                 host.drop_update(name)
                 try:
                     self._newest(host.entry(name), False)
